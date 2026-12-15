@@ -1,0 +1,61 @@
+package com.pinpoint.model;
+
+import com.pinpoint.util.Json;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/** A registered PINPOINT account (citizen or admin). Plain data holder persisted to the database file. */
+public class User {
+    public long id;
+    public String email;
+    public String address;
+    public String passwordHash;
+    public String passwordSalt;
+    public Role role = Role.USER;
+    public String language = "en";      // "en" or "fil"
+    public String theme = "system";     // "light", "dark" or "system"
+    public long createdAt;
+    public boolean suspended;
+    public List<String> recentSearches = new ArrayList<>();
+
+    public boolean isAdmin() { return role == Role.ADMIN; }
+
+    /** Account name built from the email: "alex.rivera@…" becomes "Alex Rivera". Shown to its owner and to admins only. */
+    public String fullName() {
+        if (isAdmin()) return "PINPOINT Moderator";
+        StringBuilder out = new StringBuilder();
+        for (String part : email.substring(0, email.indexOf('@')).split("[._\\-+\\d]+")) {
+            if (part.isEmpty()) continue;
+            if (!out.isEmpty()) out.append(' ');
+            out.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+        }
+        return out.isEmpty() ? "Resident" : out.toString();
+    }
+
+    public Map<String, Object> toMap() {
+        return Json.obj(
+                "id", id, "email", email, "address", address,
+                "passwordHash", passwordHash, "passwordSalt", passwordSalt,
+                "role", role, "language", language, "theme", theme,
+                "createdAt", createdAt, "suspended", suspended,
+                "recentSearches", recentSearches);
+    }
+
+    public static User fromMap(Map<String, Object> m) {
+        User u = new User();
+        u.id = Json.lng(m, "id", 0);
+        u.email = Json.str(m, "email");
+        u.address = Json.str(m, "address");
+        u.passwordHash = Json.str(m, "passwordHash");
+        u.passwordSalt = Json.str(m, "passwordSalt");
+        u.role = Role.valueOf(Json.str(m, "role"));
+        u.language = Json.str(m, "language");
+        u.theme = Json.str(m, "theme");
+        u.createdAt = Json.lng(m, "createdAt", 0);
+        u.suspended = Json.bool(m, "suspended", false);
+        u.recentSearches = Json.strList(m, "recentSearches");
+        return u;
+    }
+}

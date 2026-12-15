@@ -1,0 +1,58 @@
+package com.pinpoint.config;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+
+/** Reads config/pinpoint.properties. Every value has a safe default so the app still starts without the file. */
+public final class AppConfig {
+    public final int port;
+    public final Path webDir;
+    public final Path dataDir;
+    public final Path profanityFile;
+    public final boolean seedDemoData;
+    public final String adminEmail;
+    public final String adminPassword;
+    public final double mapCenterLat;
+    public final double mapCenterLng;
+    public final int mapDefaultZoom;
+    public final String areaName;
+    public final int longUnresolvedDays;
+    public final double serviceRadiusKm;
+    public final int maxReportsPerDay;
+
+    private AppConfig(Properties p, Path root) {
+        port = Integer.parseInt(p.getProperty("server.port", "8080"));
+        webDir = root.resolve(p.getProperty("web.dir", "web"));
+        dataDir = root.resolve(p.getProperty("data.dir", "data"));
+        profanityFile = root.resolve(p.getProperty("profanity.file", "config/profanity-words.txt"));
+        seedDemoData = Boolean.parseBoolean(p.getProperty("seed.demo", "true"));
+        adminEmail = p.getProperty("admin.email", "admin@pinpoint.local");
+        adminPassword = p.getProperty("admin.password", "Admin1234!");
+        mapCenterLat = Double.parseDouble(p.getProperty("map.center.lat", "14.3580"));
+        mapCenterLng = Double.parseDouble(p.getProperty("map.center.lng", "121.0480"));
+        mapDefaultZoom = Integer.parseInt(p.getProperty("map.zoom", "15"));
+        areaName = p.getProperty("map.area.name", "San Pedro, Laguna");
+        longUnresolvedDays = Integer.parseInt(p.getProperty("aging.long.unresolved.days", "7"));
+        serviceRadiusKm = Double.parseDouble(p.getProperty("service.radius.km", "6"));
+        maxReportsPerDay = Integer.parseInt(p.getProperty("reports.max.per.day", "10"));
+    }
+
+    public static AppConfig load(Path root) {
+        Properties p = new Properties();
+        Path file = root.resolve("config/pinpoint.properties");
+        if (Files.exists(file)) {
+            try (InputStream in = Files.newInputStream(file)) {
+                p.load(in);
+            } catch (IOException e) {
+                System.err.println("[config] Could not read " + file + ": " + e.getMessage());
+            }
+        }
+        // Environment variable override for the port (handy on hosting platforms).
+        String envPort = System.getenv("PORT");
+        if (envPort != null && !envPort.isBlank()) p.setProperty("server.port", envPort.trim());
+        return new AppConfig(p, root);
+    }
+}

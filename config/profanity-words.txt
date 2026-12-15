@@ -1,0 +1,32 @@
+# PINPOINT profanity filter word list. One word per line. Lines starting with # are ignored.
+# Matching ignores case, common letter swaps (4=a, 0=o, 1=i, 3=e, $=s) and spacing tricks.
+# English
+fuck
+fucking
+motherfucker
+shit
+bullshit
+bitch
+asshole
+bastard
+dick
+cunt
+slut
+whore
+# Filipino
+putangina
+tangina
+tanginamo
+putang
+puta
+gago
+gaga
+ulol
+bobo
+tarantado
+punyeta
+leche
+pakyu
+kupal
+hinayupak
+pokpok

@@ -1,0 +1,124 @@
+// Pieces reused by several screens: headers, bottom navigation, report cards, map previews, theme and language.
+import { html, raw, ic, statusChip, days, shortDate } from '../core.js';
+import { LOGO, marker } from '../icons.js';
+import { t, setLang, getLang } from '../i18n.js';
+
+export const state = { user: null, config: null };
+
+export function go(hash) {
+  if (location.hash === hash) window.dispatchEvent(new HashChangeEvent('hashchange'));
+  else location.hash = hash;
+}
+
+/** Onboarding/start header: round logo + PINPOINT wordmark. */
+export const brandbar = (right = '') => html`<div class="row between">
+  <div class="brandbar"><img class="logo" src="${LOGO}" alt="" width="37" height="37"><span class="name">PINPOINT</span></div>${right}</div>`;
+
+/** Auth/Drop Pin header: chevron Back on the left, PINPOINT on the right. */
+export const topbar = (back = 'history') => html`<header class="topbar">
+  <button class="back" type="button" data-back="${back}">${ic('back', 22)}${t('back')}</button><span class="app-name">PINPOINT</span></header>`;
+
+/** Account-area header: "‹ Back" with an optional link on the right. */
+export const subbar = (back = 'history', right = '') => html`<header class="subbar">
+  <button type="button" data-back="${back}">‹  ${t('back')}</button>${right}</header>`;
+
+export const pageHead = (title, subtitle) => html`<div class="head"><h1 class="title">${title}</h1>${subtitle ? html`<p class="subtitle">${subtitle}</p>` : ''}</div>`;
+
+/** Wires every [data-back] button in a page. "history" goes back, anything else is a hash. */
+export function wireBack(root) {
+  root.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => {
+    const target = b.dataset.back;
+    if (target === 'history' && history.length > 1) history.back();
+    else go(target === 'history' ? '#/map' : target);
+  }));
+}
+
+export function bottomNav(active) {
+  const unread = state.user?.unread || 0;
+  const item = (key, hash, name, label) => html`<a class="nav-item" href="${hash}" ${active === key ? raw('aria-current="page"') : ''}>
+      ${ic(name, 22)}<span>${label}</span>${key === 'account' && unread ? html`<span class="badge-dot">${unread > 99 ? '99+' : unread}</span>` : ''}</a>`;
+  return html`<nav class="bottom-nav" aria-label="Main">
+    ${item('map', '#/map', 'map', t('navMap'))}
+    ${item('feed', '#/feed', 'file', t('navFeed'))}
+    <a class="nav-item nav-drop" href="#/drop" ${active === 'drop' ? raw('aria-current="page"') : ''}><span class="fab">${ic('plus', 26)}</span><span>${t('navDrop')}</span></a>
+    ${item('leaderboard', '#/leaderboard', 'trophy', t('navLeaderboard'))}
+    ${item('account', '#/account', 'user', t('navAccount'))}
+  </nav>`;
+}
+
+/** Report photo, or the design's soft placeholder when there is none. */
+export function photo(r, size = '') {
+  if (r.photoUrl) return html`<div class="photo ${size}"><img src="${r.photoUrl}" alt="${r.title}" loading="lazy"></div>`;
+  return html`<div class="photo none ${size}"><div>${ic('image', 26)}${r.photoRemoved ? t('photoRemoved') : t('noPhoto')}</div></div>`;
+}
+
+export const reactionCount = (r) => Object.values(r.reactions).reduce((a, b) => a + b, 0);
+export const taggedNames = (r) => r.tagged.map((o) => o.name).join(' · ');
+
+/** "14 days open" (red when long unresolved) or "Resolved in 3 days". */
+function openDays(r) {
+  if (r.level === 'RESOLVED') return html`<span class="open-days">${t('resolvedIn', { n: r.ageDays })}</span>`;
+  return html`<span class="open-days ${r.level === 'LONG_UNRESOLVED' ? 'red' : ''}">${t('daysOpen', { d: days(r.ageDays) })}</span>`;
+}
+
+/** Card used in the Verified Reports feed, search results and My Reports (design 32/36/46). */
+export function reportCard(r, { link = `#/report/${r.id}` } = {}) {
+  const verified = r.status === 'VERIFIED';
+  return html`<article class="card report-card" data-report="${r.id}">
+    <a href="${link}" tabindex="-1" aria-hidden="true">${photo(r)}</a>
+    <div class="body">
+      <h2 class="h17"><a href="${link}" style="color:inherit">${r.title}</a></h2>
+      <div class="meta">${r.locationText}</div>
+      <div class="meta-row">${statusChip(r)}${verified ? openDays(r) : ''}</div>
+      ${r.tagged.length ? html`<div class="tagged">${t('taggedList', { names: taggedNames(r) })}</div>` : ''}
+      ${verified ? html`<div class="actions-row">
+        <button class="act" type="button" data-react="${r.id}" aria-pressed="${r.myReactions.length > 0}">${ic('heart', 18, 'class="heart"')}${t('reactN', { n: reactionCount(r) })}</button>
+        <button class="act" type="button" data-comments="${r.id}">${ic('message', 18, 'class="bubble"')}${t('commentN', { n: r.commentCount })}</button>
+      </div>
+      <div class="views">${ic('eye', 14)}${t('viewsUpdated', { n: r.views, date: shortDate(r.updatedAt) })}</div>` : ''}
+    </div>
+  </article>`;
+}
+
+export function emptyState(name, title, body = '', action = '') {
+  return html`<div class="empty">${ic(name, 40)}<h3 class="h17">${title}</h3>${body ? html`<p class="small">${body}</p>` : ''}${action}</div>`;
+}
+
+/** Stylised map preview from the onboarding and start screens. */
+const STREETS = raw(`<svg class="streets" viewBox="0 0 400 240" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="var(--map-street)" stroke-width="10" stroke-linecap="round">
+  <path d="M-20 70H420M-20 150H420M-20 210H420M70-20V260M190-20V260M300-20V260"/></g></svg>`);
+export function mapPreview({ markers = [], area = '', cls = '', inner = '' } = {}) {
+  return html`<div class="mini-map ${cls}">${STREETS}
+    ${markers.map(([color, left, top]) => html`<span style="position:absolute;left:${left}px;top:${top}px">${raw(marker(color))}</span>`)}
+    ${inner}${area ? html`<span class="area">${area}</span>` : ''}</div>`;
+}
+
+/** English / Filipino segmented toggle used on onboarding and Start. */
+export function langToggle() {
+  const lang = getLang();
+  return html`<div class="lang-toggle" role="group" aria-label="${t('language')}">
+    <button type="button" data-lang="en" aria-pressed="${lang === 'en'}">English</button>
+    <button type="button" data-lang="fil" aria-pressed="${lang === 'fil'}">Filipino</button></div>`;
+}
+export function wireLang(root, rerender) {
+  root.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => {
+    localStorage.setItem('pp-lang', b.dataset.lang);
+    applyLang(b.dataset.lang);
+    rerender();
+  }));
+}
+
+// ---------------------------------------------------------------- theme & language
+const mq = window.matchMedia('(prefers-color-scheme: dark)');
+
+export function applyTheme(pref) {
+  const p = pref || state.user?.theme || localStorage.getItem('pp-theme') || 'system';
+  const dark = p === 'dark' || (p === 'system' && mq.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#10261A' : '#F4F9F5');
+}
+mq.addEventListener('change', () => applyTheme());
+
+export function applyLang(pref) {
+  setLang(pref || state.user?.language || localStorage.getItem('pp-lang') || 'en');
+}

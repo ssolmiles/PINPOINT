@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Optional: lets IntelliJ / NetBeans / Eclipse / VS Code open PINPOINT as a Maven project.
+     PINPOINT has no dependencies; run.bat / run.sh build it with the plain JDK.
+     With Maven:  mvn package  then  java -jar target/pinpoint-1.0.0.jar -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.pinpoint</groupId>
+  <artifactId>pinpoint</artifactId>
+  <version>1.0.0</version>
+  <packaging>jar</packaging>
+  <name>PINPOINT</name>
+  <description>Web-Based Citizen Reporting and Public Hazard Mapping System</description>
+
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.2</version>
+        <configuration>
+          <archive>
+            <manifest>
+              <mainClass>com.pinpoint.PinpointApp</mainClass>
+            </manifest>
+          </archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
