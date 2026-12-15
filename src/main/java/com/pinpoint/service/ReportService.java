@@ -64,30 +64,48 @@ public class ReportService {
 
     // ------------------------------------------------------------------ Drop Pin (create / edit / delete)
 
-        private record Fields(Category category, String title, String description, String location, double lat, double lng,
+    private record Fields(Category category, String title, String description, String location, double lat, double lng,
                           List<Long> officials) { }
 
-    private Fields validate(Map<String, Object> body) {
-        String categoryRaw = Json.str(body, "category");
-        String title = Validator.cleanText(Json.str(body, "title"));
-        String description = Validator.cleanText(Json.str(body, "description"));
-        String location = Validator.cleanText(Json.str(body, "locationText"));
+    /**
+     * The report location: a typed street plus a barangay chosen from the list (QA: dropdown with typing).
+     * Saved as "street, Brgy. X" so every screen shows the same barangay.
+     */
+    static String location(Map<String, Object> body) {
+        String street = Validator.cleanText(Json.str(body, "street"));
+        Validator.meaningful(Validator.required(street, "street"), "street");
+        String barangay = Places.requireBarangay(Json.str(body, "barangay"));
+        String location = Places.compose(street, barangay);
+        Validator.maxLength(location, LOCATION_MAX, "street", "Location");
+        return location;
+    }
+
+    private Fields validate(User user, Map<String, Object> body) {
+        // Checked in Drop Pin's order, so the first problem from the top is the one reported: pin, then street.
         Double lat = Json.dblOrNull(body, "lat");
         Double lng = Json.dblOrNull(body, "lng");
-
-        Validator.required(location, "locationText");
-        Validator.required(categoryRaw, "category");
-        Validator.required(description, "description");
-        Category category = Category.parse(categoryRaw);
+        Validator.coordinates(lat, lng);
+        String location = location(body);
+        String description = Validator.cleanText(Json.str(body, "description"));
+        Validator.meaningful(Validator.required(description, "description"), "description");
+        Category category = Category.parse(Validator.required(Json.str(body, "category"), "category"));
         if (category == null) throw ApiException.badRequest("INVALID_CATEGORY", "Choose a hazard type.", "category");
-        if (title == null || title.isEmpty()) title = category.label;   // Drop Pin has no title field: the hazard type names the pin
-        Validator.maxLength(location, LOCATION_MAX, "locationText", "Location");
+
+        // Drop Pin has no title field: the hazard type names the pin, or the resident's own words for "Other".
+        String title = Validator.cleanText(Json.str(body, "title"));
+        if (category == Category.OTHER) {
+            title = Validator.cleanText(Json.str(body, "customHazard"));
+            Validator.meaningful(Validator.required(title, "customHazard"), "customHazard");
+            Validator.maxLength(title, TITLE_MAX, "customHazard", "Hazard name");
+        } else if (title == null || title.isEmpty()) {
+            title = category.label(user.language);
+        }
+        Validator.meaningful(title, "title");
         Validator.maxLength(title, TITLE_MAX, "title", "Title");
         Validator.minLength(description, DESCRIPTION_MIN, "description", "Description");
         Validator.maxLength(description, DESCRIPTION_MAX, "description", "Description");
-        Validator.coordinates(lat, lng);
 
-        profanity.check(location, "locationText", "location");
+        profanity.check(location, "street", "location");
         profanity.check(title, "title", "title");
         profanity.check(description, "description", "description");
         return new Fields(category, title, description, location, lat, lng, officials(body));
@@ -111,7 +129,7 @@ public class ReportService {
 
     public Report create(User user, Map<String, Object> body) {
         checkEligibleToSubmit(user);
-        Fields f = validate(body);
+        Fields f = validate(user, body);
         String photo = Json.str(body, "photo");
         String photoFile = images.saveDataUrl(photo);   // validated last, so a bad form does not store files
 
@@ -138,7 +156,7 @@ public class ReportService {
         if (!canManage(user, r)) throw ApiException.forbidden("Only the person who reported this, or an admin, can edit it.");
         if (r.status == ReportStatus.DELETED) throw ApiException.badRequest("DELETED", "This report was deleted.", null);
         if (!user.isAdmin()) checkEligibleToSubmit(user);
-        Fields f = validate(body);
+        Fields f = validate(user, body);
         String photo = Json.str(body, "photo");
         String newPhoto = (photo != null && !photo.isBlank()) ? images.saveDataUrl(photo) : null;
 
@@ -155,8 +173,8 @@ public class ReportService {
         r.updatedAt = now;
         r.updates.add(new ReportUpdate(now, "EDITED", "Report edited and sent back for review."));
         if (user.id != r.ownerId) {
-            notifications.notify(r.ownerId, user.id, NotificationType.PROGRESS, r.id,
-                    "A moderator edited your report " + r.code + ". It is back in review.", false);
+            notifications.notify(r.ownerId, user.id, NotificationType.EDITED, r.id, false,
+                    "editedForReview", "code", r.code);
         }
         db.save();
         return r;
@@ -173,10 +191,9 @@ public class ReportService {
         r.updatedAt = now;
         r.updates.add(new ReportUpdate(now, "DELETED", user.id == r.ownerId
                 ? "Deleted by the reporter." : "Removed by a moderator."));
-        String msg = user.id == r.ownerId
-                ? "You deleted your report " + r.code + " (" + r.title + ")."
-                : "A moderator removed your report " + r.code + " (" + r.title + ").";
-        notifications.notify(r.ownerId, user.id, NotificationType.DELETED, r.id, msg, true);
+        boolean own = user.id == r.ownerId;
+        notifications.notify(r.ownerId, user.id, NotificationType.DELETED, r.id, true,
+                own ? "deletedByYou" : "deletedByModerator", "code", r.code, "title", r.title, "reason", "—");
         db.save();
         return r;
     }
@@ -231,7 +248,9 @@ public class ReportService {
 
     public List<Report> search(User user, String rawQuery) {
         String q = Validator.cleanText(rawQuery == null ? "" : rawQuery.replace('\n', ' '));
-        if (q.isEmpty()) throw ApiException.badRequest("EMPTY_FIELDS", Validator.EMPTY_MESSAGE, "q");
+        if (q.isEmpty()) {
+            throw ApiException.badRequest("EMPTY_FIELDS", "Please enter a hazard, location, or report ID before searching.", "q");
+        }
         if (q.length() < 2) throw ApiException.badRequest("TOO_SHORT", "Type at least 2 characters.", "q");
         if (q.length() > 100) throw ApiException.badRequest("TOO_LONG", "Searches can be up to 100 characters.", "q");
 
@@ -241,7 +260,7 @@ public class ReportService {
         List<Report> results = new ArrayList<>();
         for (Report r : publicReports()) {
             String hay = (r.code + " " + r.title + " " + r.description + " " + r.locationText + " "
-                    + r.category.label + " " + r.category.name() + " "
+                    + r.category.label + " " + r.category.labelFil + " " + r.category.name() + " "
                     + Hazard.level(r, now, config.longUnresolvedDays).label).toLowerCase(Locale.ROOT);
             boolean all = true;
             for (String t : terms) {

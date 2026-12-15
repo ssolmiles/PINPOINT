@@ -7,6 +7,8 @@ import { state, go, bottomNav } from './shared.js';
 const LEVELS = [['LONG_UNRESOLVED', 'red', 'longUnresolved'], ['IN_PROGRESS', 'amber', 'inProgress'], ['RESOLVED', 'green', 'resolved']];
 const HOTLINES = [['hotlineCdrrmo', '(02) 8403-2648'], ['hotlineBfp', '(02) 8808-0617']];
 const tel = (n) => 'tel:' + n.replace(/[^\d+]/g, '');
+/** A mouse-driven computer cannot place calls, so there a hotline tap copies the number instead (QA). */
+const canCall = () => window.matchMedia('(pointer: coarse)').matches;
 
 function greeting() {
   const h = new Date().getHours();
@@ -14,19 +16,30 @@ function greeting() {
 }
 
 function emergencySheet() {
-  openSheet(html`
+  const { sheet } = openSheet(html`
     <div class="sheet-head">${ic('warning', 24, 'style="color:var(--red)"')}<h2 style="color:var(--red)">${t('emergency')}</h2>
       <button class="close" type="button" data-close aria-label="${t('close')}">${ic('x', 24)}</button></div>
     <p class="small muted pre" style="margin:12px 0 20px">${t('emergencyLead')}</p>
-    <a class="btn btn-danger" style="min-height:72px;justify-content:flex-start;gap:16px;padding:0 16px" href="${tel('(02) 8567-3381')}">
-      ${ic('phone', 24)}<span style="text-align:left"><span style="display:block;font-size:20px;line-height:28px;font-weight:700">(02) 8567-3381</span>
+    <a class="btn btn-danger" style="min-height:72px;justify-content:flex-start;gap:16px;padding:0 16px" href="${tel('(02) 8567-3381')}" data-num="(02) 8567-3381">
+      ${ic(canCall() ? 'phone' : 'copy', 24)}<span style="text-align:left"><span style="display:block;font-size:20px;line-height:28px;font-weight:700">(02) 8567-3381</span>
       <span style="display:block;font-size:12px;font-weight:500">${t('hotlinePnp')}</span></span></a>
     <p class="caps" style="margin:24px 0 8px;font-size:10px;font-weight:700">${t('sanPedroHotlines')}</p>
-    ${HOTLINES.map(([key, num]) => html`<a class="card" style="display:block;padding:10px 16px;margin-top:8px;border-radius:12px" href="${tel(num)}">
+    ${HOTLINES.map(([key, num]) => html`<a class="card" style="display:block;padding:10px 16px;margin-top:8px;border-radius:12px" href="${tel(num)}" data-num="${num}">
       <span style="display:block;font-size:13px;font-weight:600;color:var(--heading)">${t(key)}</span>
       <span style="display:block;font-size:15px;font-weight:700;color:var(--accent)">${num}</span></a>`)}
     <p class="fine" style="margin:14px 0 4px;font-size:10px">${t('hotlineSource')}</p>
-    <p style="margin:0;font-size:11px;font-weight:600;color:var(--red)">${t('notEmergencyService')}</p>`, { label: t('emergency') });
+    <p style="margin:0;font-size:11px;font-weight:600;color:var(--red)">${t('notEmergencyService')}</p>
+    ${canCall() ? '' : html`<p class="fine" style="margin-top:8px">${t('hotlineCopyHint')}</p>`}`, { label: t('emergency') });
+  if (canCall()) return;
+  sheet.addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-num]');
+    if (!a) return;
+    e.preventDefault();
+    try {
+      await navigator.clipboard.writeText(a.dataset.num);
+      toast(t('numberCopied', { num: a.dataset.num }));
+    } catch { toast(t('callNumber', { num: a.dataset.num })); }
+  });
 }
 
 export async function homeView(root) {
@@ -57,15 +70,16 @@ export async function homeView(root) {
           </select></label>
       </div>
     </div>
-    <div class="map-zoom"><button type="button" id="zin" aria-label="${t('zoomIn')}">${ic('plus', 22)}</button>
-      <button type="button" id="zout" aria-label="${t('zoomOut')}">${ic('minus', 22)}</button></div>
     <section class="card outside" id="outside" hidden aria-live="polite">
       <h2 class="h17">${ic('warning', 24)}${t('outsideTitle')}</h2>
       <p class="small" style="margin:12px 0 14px">${t('outsideBody', { area: cfg.areaName })}</p>
       <button class="inline-link small" type="button" id="back-city">${t('backToCity')}</button>
     </section>
     <div class="map-bottom">
-      <div id="preview"></div>
+      <!-- zoom sits just above the glance card, so it never hides behind it on short screens -->
+      <div class="map-row"><div id="preview" class="grow"></div>
+        <div class="map-zoom"><button type="button" id="zin" aria-label="${t('zoomIn')}">${ic('plus', 22)}</button>
+          <button type="button" id="zout" aria-label="${t('zoomOut')}">${ic('minus', 22)}</button></div></div>
       <section class="card glance" aria-labelledby="glance-title">
         <h2 id="glance-title">${t('areaGlance')}</h2>
         <div class="sub" id="glance-sub"></div>
@@ -99,7 +113,7 @@ export async function homeView(root) {
   function select(pin) {
     selected = pin;
     map.select(pin ? pin.id : null);
-    render($('#preview', root), pin ? html`<a class="preview-chip" href="#/report/${pin.id}">
+    render($('#preview', root), pin ? html`<a class="preview-chip" href="#/report/${pin.id}?from=map">
       ${ic('pin', 18, `style="color:var(--${pin.color})"`)}<span class="ellipsis">${pin.title} · ${days(pin.ageDays)}</span></a>` : '');
   }
 

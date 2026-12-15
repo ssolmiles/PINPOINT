@@ -2,7 +2,7 @@
 import { get, toast, render, html } from './core.js';
 import { t } from './i18n.js';
 import { state, go, applyTheme, applyLang } from './views/shared.js';
-import { introView, welcomeView, startView } from './views/start.js';
+import { introView, welcomeView, startView, byeView } from './views/start.js';
 import { loginView, registerView, createdView, forgotView } from './views/auth.js';
 import { homeView } from './views/home.js';
 import { reportView, reportFormView, submittedView } from './views/report.js';
@@ -19,7 +19,7 @@ const ADMIN = 3;   // signed-in admin
 const routes = [
   ['/intro/:n', introView, GUEST], ['/welcome', welcomeView, GUEST], ['/start', startView, GUEST],
   ['/login', loginView, GUEST], ['/register', registerView, GUEST], ['/created', createdView, OPEN],
-  ['/forgot', forgotView, OPEN], ['/logout', logoutView, OPEN],
+  ['/forgot', forgotView, OPEN], ['/logout', logoutView, OPEN], ['/bye', byeView, OPEN],
   ['/map', homeView, USER], ['/feed', feedView, USER], ['/search', searchView, USER],
   ['/drop', reportFormView, USER], ['/report/:id/edit', reportFormView, USER], ['/report/:id', reportView, USER],
   ['/submitted/:id', submittedView, USER],

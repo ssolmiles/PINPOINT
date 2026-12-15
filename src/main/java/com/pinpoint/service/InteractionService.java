@@ -47,8 +47,8 @@ public class InteractionService {
             x.type = type;
             x.createdAt = System.currentTimeMillis();
             db.reactions.add(x);
-            notifications.notify(r.ownerId, user.id, NotificationType.REACTION, r.id,
-                    "Someone reacted to your report " + r.code + ".", false);
+            notifications.notify(r.ownerId, user.id, NotificationType.REACTION, r.id, false,
+                    "reaction", "user", user.publicName(), "code", r.code);
         }
         db.save();
         return !removed;
@@ -57,7 +57,7 @@ public class InteractionService {
     public Comment addComment(User user, long reportId, String text) {
         Report r = publicReport(reportId);
         String clean = Validator.cleanText(text);
-        Validator.required(clean, "text");
+        Validator.meaningful(Validator.required(clean, "text"), "text");
         Validator.maxLength(clean, COMMENT_MAX, "text", "Comments");
         profanity.check(clean, "text", "comment");
         Comment c = new Comment();
@@ -67,8 +67,8 @@ public class InteractionService {
         c.text = clean;
         c.createdAt = System.currentTimeMillis();
         db.comments.add(c);
-        notifications.notify(r.ownerId, user.id, NotificationType.COMMENT, r.id,
-                "New comment on your report " + r.code + ": \"" + preview(clean) + "\"", false);
+        notifications.notify(r.ownerId, user.id, NotificationType.COMMENT, r.id, false,
+                "comment", "user", user.publicName(), "code", r.code, "text", preview(clean));
         db.save();
         return c;
     }
@@ -106,8 +106,8 @@ public class InteractionService {
         n.addedAt = now;
         r.newsLinks.add(n);
         r.updates.add(new ReportUpdate(now, "NEWS", "News link shared: " + cleanTitle));
-        notifications.notify(r.ownerId, user.id, NotificationType.NEWS, r.id,
-                "A news link was shared on your report " + r.code + ".", false);
+        notifications.notify(r.ownerId, user.id, NotificationType.NEWS, r.id, false,
+                "news", "user", user.publicName(), "code", r.code);
         db.save();
         return n;
     }

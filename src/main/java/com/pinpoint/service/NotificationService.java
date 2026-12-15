@@ -16,16 +16,23 @@ public class NotificationService {
         this.db = db;
     }
 
-    /** Adds an inbox item. Nobody is notified about their own action unless {@code includeSelf}. */
-    public void notify(long recipientId, Long actorId, NotificationType type, long reportId, String message,
-                       boolean includeSelf) {
+    /**
+     * Adds an inbox item, written in the recipient's language from a {@link Messages} key.
+     * Nobody is notified about their own action unless {@code includeSelf}.
+     */
+    public void notify(long recipientId, Long actorId, NotificationType type, long reportId, boolean includeSelf,
+                       String messageKey, String... values) {
         if (!includeSelf && actorId != null && actorId == recipientId) return;
+        String language = db.userById(recipientId).map(u -> u.language).orElse("en");
+        String message = Messages.text(language, messageKey, values);
         Notification n = new Notification();
         n.id = db.newNotificationId();
         n.userId = recipientId;
         n.type = type;
         n.reportId = reportId;
         n.message = message;
+        n.messageKey = messageKey;
+        n.values = List.of(values);
         n.createdAt = System.currentTimeMillis();
         db.notifications.add(n);
     }

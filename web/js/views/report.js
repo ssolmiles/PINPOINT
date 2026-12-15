@@ -1,12 +1,14 @@
 // Target Report (design 20/40), Pending review (23/70), Not admitted notice (58), Deleted record (69),
 // Drop Pin (21/28–31), Submitted (22) and the Comments sheet (33).
 import {
-  ApiError, html, raw, render, ic, get, post, put, del, $, toast, toastError, showFormError, clearFormErrors, busy,
+  html, raw, render, ic, get, post, put, del, $, toast, toastError, showFormError, clearFormErrors, busy,
   confirmDialog, openSheet, notice, levelChip, chip, ago, dateTime, shortDate, days, readPhoto, currentPosition,
 } from '../core.js';
 import { t } from '../i18n.js';
 import { createMap } from '../map.js';
-import { state, go, topbar, subbar, wireBack, bottomNav, photo, reactionCount, taggedNames } from './shared.js';
+import {
+  state, go, topbar, wireBack, bottomNav, photo, reactionCount, taggedNames, placeFields, catLabel, backTo, updateText,
+} from './shared.js';
 
 // ---------------------------------------------------------------- reactions & comments (shared with the feed)
 
@@ -81,7 +83,7 @@ function latestUpdate(r) {
   return html`<section class="card update-card mt-lg">
     <div class="when">${t('latestUpdate')} · ${dateTime(u.at)}</div>
     <div class="who">${r.resolvedBy?.name || r.tagged[0]?.name || t('moderator')}</div>
-    <p class="what">${u.text}</p>
+    <p class="what">${updateText(u)}</p>
     <div class="hist">${r.verifiedAt ? html`✓ ${t('verified')} · ${shortDate(r.verifiedAt)}<br>` : ''}◷ ${t('tlSubmitted')} · ${dateTime(r.createdAt)}</div>
   </section>`;
 }
@@ -166,7 +168,7 @@ function deletedBody(r) {
     <h1 class="title">${r.title}</h1><p class="subtitle">${t('reportRef', { code: r.code })}</p>
     <section class="card event mt-lg">
       <div class="kind">⊖  ${t('deleted')} · ${ago(r.deletedAt || r.updatedAt)}</div>
-      <div class="h17">${u?.text || t('deletedNote')}</div>
+      <div class="h17">${u ? updateText(u) : t('deletedNote')}</div>
     </section>
     <section class="card mt">
       <div class="h17">#${r.code} · ${r.title}</div>
@@ -184,17 +186,15 @@ export async function reportView(root, { params, query }) {
     wireBack(root);
     return;
   }
-  const fromMine = query.from === 'mine';
-  const backHref = fromMine ? '#/account/reports' : query.from === 'inbox' ? '#/inbox' : 'history';
+  // One way back (QA): the bottom button names the screen the report was opened from.
+  const back = backTo(query.from);
   const body = { VERIFIED: verifiedBody, PENDING: pendingBody, REJECTED: rejectedBody, DELETED: deletedBody }[r.status](r);
-  const header = r.status === 'VERIFIED' || r.status === 'PENDING' ? topbar(backHref) : subbar(backHref);
 
   render(root, html`<main class="page detail">
-    ${header}${body}
+    ${topbar(null)}<div class="detail-body">${body}</div>
     <div class="btn-stack mt-lg">
       ${state.user.isAdmin && r.status === 'PENDING' ? html`<a class="btn btn-primary" href="#/admin/review/${r.id}">${t('reviewReport')}</a>` : ''}
-      ${fromMine ? html`<a class="btn btn-secondary" href="#/account/reports">${t('backToMyReports')}</a>`
-        : html`<a class="btn btn-secondary" href="#/map">${t('backToMap')}</a>`}
+      <button class="btn btn-secondary" type="button" data-back="${back.href}">${back.label}</button>
     </div>
     ${ownerLinks(r)}
     ${bottomNav('')}
@@ -241,28 +241,59 @@ export async function reportView(root, { params, query }) {
 
 // ---------------------------------------------------------------- Drop Pin / edit
 
-/** Map sheet behind the location field's pin button: tap to place, or use the device location. */
+/**
+ * Street and barangay for a map point, looked up by the server (OpenStreetMap). Resolves to null when it
+ * cannot be told (offline, lookup off), so the resident simply types it. Nearby points share one lookup.
+ */
+const places = new Map();
+export function lookupPlace(p) {
+  if (!state.config.geocode) return Promise.resolve(null);
+  const key = p.lat.toFixed(4) + ',' + p.lng.toFixed(4);
+  if (!places.has(key)) {
+    places.set(key, get(`/api/geocode/reverse?lat=${p.lat.toFixed(6)}&lng=${p.lng.toFixed(6)}`).catch(() => {
+      places.delete(key);   // try again next time
+      return null;
+    }));
+  }
+  return places.get(key);
+}
+
+/** Map sheet behind the location's pin button: tap to place, or use the device location. Shows the address found. */
 function placementSheet(start, onConfirm) {
   let point = start.picked ? start : null;
   const { sheet, close } = openSheet(html`
     <div class="sheet-head"><h2>${t('setLocation')}</h2>
       <button class="close" type="button" data-close aria-label="${t('close')}">${ic('x', 24)}</button></div>
     <p class="small muted" style="margin:8px 0 16px">${t('tapToPlace')}</p>
-    <div class="pick-map" id="pick"></div>
-    <button class="btn btn-quiet btn-sm mt" type="button" id="here">${ic('locate', 18)}${t('useCurrent')}</button>
+    <div class="pick-wrap"><div class="pick-map" id="pick"></div>
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button type="button" id="zoom-in" aria-label="${t('zoomIn')}">${ic('plus', 20)}</button>
+        <button type="button" id="zoom-out" aria-label="${t('zoomOut')}">${ic('minus', 20)}</button>
+      </div></div>
+    <p class="pick-address" id="pick-address" aria-live="polite">${ic('pin', 16)}<span>${point ? '' : t('tapToPlace')}</span></p>
+    <button class="btn btn-quiet btn-sm" type="button" id="here">${ic('locate', 18)}${t('useCurrent')}</button>
     <button class="btn btn-primary mt" type="button" id="confirm" ${point ? '' : raw('disabled')}>${t('confirmLocation')}</button>`,
   { label: t('setLocation'), onClose: () => map.destroy() });
-  const map = createMap($('#pick', sheet), {
-    center: start, zoom: 17, label: t('tapToPlace'),
-    onMapClick: (p) => { point = p; map.setPicker(p); $('#confirm', sheet).disabled = false; },
-  });
-  if (point) map.setPicker(point);
+  // The address under the map follows the pin; only the newest lookup may write it.
+  let seq = 0;
+  const address = $('#pick-address span', sheet);
+  async function describe(p) {
+    const mine = ++seq;
+    address.textContent = t('lookingUp');
+    const place = await lookupPlace(p);
+    if (mine !== seq) return;
+    address.textContent = !place ? t('placeUnknown') : !place.inArea ? t('placeOutside') : place.label || t('placeUnknown');
+  }
+  const pick = (p) => { point = p; map.setPicker(p); $('#confirm', sheet).disabled = false; describe(p); };
+  const map = createMap($('#pick', sheet), { center: start, zoom: 17, label: t('tapToPlace'), onMapClick: pick });
+  if (point) { map.setPicker(point); describe(point); }
+  $('#zoom-in', sheet).addEventListener('click', () => map.zoomIn());
+  $('#zoom-out', sheet).addEventListener('click', () => map.zoomOut());
   $('#here', sheet).addEventListener('click', (e) => busy(e.currentTarget, async () => {
     try {
-      point = await currentPosition();
-      map.focus(point.lat, point.lng, 18);
-      map.setPicker(point);
-      $('#confirm', sheet).disabled = false;
+      const here = await currentPosition();
+      map.focus(here.lat, here.lng, 18);
+      pick(here);
     } catch { toast(t('locationFailed'), 'error'); }
   }));
   $('#confirm', sheet).addEventListener('click', () => { onConfirm(point); close(); });
@@ -315,14 +346,13 @@ export async function reportFormView(root, { params }) {
       <h1 class="title">${editing ? t('editTitle') : t('dropTitle')}</h1>
       <p class="subtitle" style="margin:2px 0 14px">${t('dropLead')}</p>
       <span data-msg hidden></span>
-      <div class="field" data-field="locationText">
-        <label class="label" for="locationText">${t('location')}</label>
-        <div class="input-wrap" data-field="location">
-          <input class="input" id="locationText" name="locationText" maxlength="${cfg.limits.location}" placeholder="${t('locationPh')}" value="${existing?.locationText || ''}">
-          <button class="in-btn accent" type="button" id="place" aria-label="${t('setLocation')}">${ic('pin', 20)}</button>
-        </div>
-        <div class="hint" id="place-hint">${point ? t('pinPlaced') : t('pinNotPlaced')}</div>
+      <div class="field" data-field="location">
+        <span class="label">${t('location')}</span>
+        <button class="row-btn" type="button" id="place">${ic('pin', 18, 'style="color:var(--accent)"')}
+          <span class="grow" id="place-hint">${point ? t('pinPlaced') : t('pinNotPlacedAuto')}</span>${ic('chevron', 18)}</button>
+        <div class="hint" id="fill-note" aria-live="polite"></div>
       </div>
+      ${placeFields({ label: t('streetAndBarangay'), street: existing?.street || '', barangay: existing?.barangay || state.user.barangay || '', streetPh: t('locationPh') })}
       <div class="field" data-field="description">
         <label class="label" for="description">${t('description')}</label>
         <textarea class="textarea" id="description" name="description" maxlength="${cfg.limits.description}" placeholder="${t('descriptionPh')}">${existing?.description || ''}</textarea>
@@ -330,7 +360,12 @@ export async function reportFormView(root, { params }) {
       <div class="field" data-field="category">
         <span class="label" id="cat-label">${t('hazardType')}</span>
         <div class="hazards" role="radiogroup" aria-labelledby="cat-label">${cfg.categories.map((c) => html`
-          <button class="chip" type="button" role="radio" data-cat="${c.value}" aria-pressed="${c.value === category}" aria-checked="${c.value === category}">${c.label}</button>`)}</div>
+          <button class="chip" type="button" role="radio" data-cat="${c.value}" aria-pressed="${c.value === category}" aria-checked="${c.value === category}">${catLabel(c.value)}</button>`)}</div>
+        <div data-field="customHazard" id="custom-wrap" style="margin-top:10px" ${category === 'OTHER' ? '' : 'hidden'}>
+          <label class="sr-only" for="customHazard">${t('customHazard')}</label>
+          <input class="input" id="customHazard" name="customHazard" maxlength="${cfg.limits.title}" placeholder="${t('customHazardPh')}"
+            value="${category === 'OTHER' ? existing.title : ''}">
+        </div>
       </div>
       <div class="field" data-field="officials">
         <button class="row-btn" type="button" id="tag"><span class="grow ellipsis" id="tag-label"></span><span class="muted">${t('optional')}</span>${ic('chevron', 18)}</button>
@@ -352,9 +387,28 @@ export async function reportFormView(root, { params }) {
   drawTags();
 
   // ---- location
+  // Placing the pin fills in the street and barangay; the resident can still correct either.
+  async function fillFrom(p) {
+    const note = $('#fill-note', root);
+    note.textContent = t('lookingUp');
+    const place = await lookupPlace(p);
+    if (p !== point) return;   // the pin moved again meanwhile
+    if (!place) { note.textContent = t('fillManual'); return; }
+    if (place.street) form.elements.street.value = place.street;
+    if (place.barangay) form.elements.barangay.value = place.barangay;
+    for (const name of ['street', 'barangay']) {
+      const el = form.elements[name];
+      el.classList.remove('autofilled');
+      void el.offsetWidth;   // restart the highlight
+      if ((name === 'street' && place.street) || (name === 'barangay' && place.barangay)) el.classList.add('autofilled');
+    }
+    note.textContent = !place.inArea ? t('placeOutside')
+      : place.street && place.barangay ? t('fillDone') : t('fillPartial');
+    clearFormErrors(form);
+  }
   const openPlacement = () => placementSheet(
     point ? { ...point, picked: true } : { lat: cfg.map.lat, lng: cfg.map.lng },
-    (p) => { point = p; $('#place-hint', root).textContent = t('pinPlaced'); clearFormErrors(form); });
+    (p) => { point = p; $('#place-hint', root).textContent = t('pinPlaced'); clearFormErrors(form); fillFrom(p); });
   $('#place', root).addEventListener('click', openPlacement);
 
   // ---- hazard type chips (single choice)
@@ -364,6 +418,9 @@ export async function reportFormView(root, { params }) {
       x.setAttribute('aria-pressed', String(x === b));
       x.setAttribute('aria-checked', String(x === b));
     });
+    // "Other": type the hazard yourself (QA: hazard type open to any kind of hazard).
+    $('#custom-wrap', root).hidden = category !== 'OTHER';
+    if (category === 'OTHER') $('#customHazard', root).focus();
     clearFormErrors(form);
   }));
 
@@ -423,18 +480,18 @@ export async function reportFormView(root, { params }) {
   form.addEventListener('input', () => clearFormErrors(form));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!point) {
-      showFormError(form, new ApiError(400, { code: 'LOCATION_REQUIRED', message: t('pinNotPlaced'), field: 'location' }));
-      return;
-    }
+    // The server checks the fields in form order, so the first problem from the top is the one shown.
+    const keepTitle = existing && category === existing.category && category !== 'OTHER';
     const body = {
-      locationText: form.elements.locationText.value,
+      street: form.elements.street.value,
+      barangay: form.elements.barangay.value,
       description: form.elements.description.value,
       category,
-      title: existing?.title,
+      customHazard: category === 'OTHER' ? form.elements.customHazard.value : undefined,
+      title: keepTitle ? existing.title : category && category !== 'OTHER' ? catLabel(category) : undefined,
       officials: tagged.map((o) => o.id),
-      lat: point.lat,
-      lng: point.lng,
+      lat: point?.lat,
+      lng: point?.lng,
       photo: photoData,
     };
     busy(form.querySelector('[type=submit]'), async () => {
@@ -466,7 +523,7 @@ export async function submittedView(root, { params }) {
     <div class="receipt" style="text-align:left"><strong>${r.title}</strong><span>#${r.code} · ${r.locationText}</span></div>
     <div class="btn-stack">
       <a class="btn btn-primary" href="#/map">${t('backToMap')}</a>
-      <a class="btn btn-secondary" href="#/report/${r.id}">${t('viewReport')}</a>
+      <a class="btn btn-secondary" href="#/report/${r.id}?from=mine">${t('viewReport')}</a>
     </div>
     ${bottomNav('drop')}
   </main>`);

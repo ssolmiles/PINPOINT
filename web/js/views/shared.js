@@ -14,9 +14,10 @@ export function go(hash) {
 export const brandbar = (right = '') => html`<div class="row between">
   <div class="brandbar"><img class="logo" src="${LOGO}" alt="" width="37" height="37"><span class="name">PINPOINT</span></div>${right}</div>`;
 
-/** Auth/Drop Pin header: chevron Back on the left, PINPOINT on the right. */
+/** Auth/Drop Pin header: chevron Back on the left (when given), logo + PINPOINT on the right. */
 export const topbar = (back = 'history') => html`<header class="topbar">
-  <button class="back" type="button" data-back="${back}">${ic('back', 22)}${t('back')}</button><span class="app-name">PINPOINT</span></header>`;
+  ${back ? html`<button class="back" type="button" data-back="${back}">${ic('back', 22)}${t('back')}</button>` : html`<span></span>`}
+  <span class="app-name"><img src="${LOGO}" alt="" width="24" height="24">PINPOINT</span></header>`;
 
 /** Account-area header: "‹ Back" with an optional link on the right. */
 export const subbar = (back = 'history', right = '') => html`<header class="subbar">
@@ -52,6 +53,64 @@ export function photo(r, size = '') {
   return html`<div class="photo none ${size}"><div>${ic('image', 26)}${r.photoRemoved ? t('photoRemoved') : t('noPhoto')}</div></div>`;
 }
 
+/** Hazard type in the current language (the server keeps one stored label). */
+export const catLabel = (value) => t('cat_' + value);
+
+/**
+ * Street (typed) + Barangay (picked from the list): the address and location fields
+ * (QA: "add a dropdown option, but keep the typing option").
+ */
+export function placeFields({ label, street = '', barangay = '', streetPh = '', autocomplete = 'off' }) {
+  return html`<fieldset class="field place-fields">
+    <legend class="label">${label}</legend>
+    <div class="place-pair">
+      <div data-field="street" class="grow">
+        <label class="sr-only" for="street">${t('street')}</label>
+        <input class="input" id="street" name="street" placeholder="${streetPh}" maxlength="100" autocomplete="${autocomplete}" value="${street}">
+      </div>
+      <div data-field="barangay" class="brgy">
+        <label class="sr-only" for="barangay">${t('barangay')}</label>
+        <select class="input select" id="barangay" name="barangay">
+          <option value="">${t('chooseBarangay')}</option>
+          ${state.config.barangays.map((b) => html`<option value="${b}" ${b === barangay ? 'selected' : ''}>Brgy. ${b}</option>`)}
+        </select>
+      </div>
+    </div>
+  </fieldset>`;
+}
+
+/** Where a report was opened from, for its single "Back to …" button (QA: one back control). */
+const FROM = { feed: '#/feed', map: '#/map', mine: '#/account/reports', inbox: '#/inbox', search: 'history', official: 'history', admin: 'history' };
+export function backTo(from) {
+  const key = FROM[from] ? from : 'map';
+  return { href: FROM[key], label: t('backTo_' + key) };
+}
+
+/**
+ * A timeline entry in the current language. The server records these in English; the standard
+ * sentences are translated here and anything a person typed (reasons, notes) is kept as written.
+ */
+const UPDATE_PATTERNS = [
+  [/^Report submitted and waiting for review\.$/, () => t('upd_submitted')],
+  [/^Verified and published.*$/, () => t('upd_verified')],
+  [/^Resolved\. Credited to (.+?) \([^)]*\)\.(?: Note: (.*))?$/s, (m) => t('upd_resolved', { name: m[1] }) + (m[2] ? ' ' + t('upd_note', { note: m[2] }) : '')],
+  [/^Marked as in progress\.(?: Note: (.*))?$/s, (m) => t('upd_inProgress') + (m[1] ? ' ' + t('upd_note', { note: m[1] }) : '')],
+  [/^Reopened\.(?: Note: (.*))?$/s, (m) => t('upd_reopened') + (m[1] ? ' ' + t('upd_note', { note: m[1] }) : '')],
+  [/^Edited by a moderator: (.*)$/s, (m) => t('upd_editedBy', { reason: m[1] })],
+  [/^Report edited and sent back for review\.$/, () => t('upd_editedReview')],
+  [/^Deleted by the reporter\.$/, () => t('upd_deletedByYou')],
+  [/^Removed by a moderator(?:: (.*))?\.?$/s, (m) => t('upd_removed', { reason: m[1] || '—' })],
+  [/^Not approved: (.*)$/s, (m) => t('upd_rejected', { reason: m[1] })],
+  [/^News link shared: (.*)$/s, (m) => t('upd_news', { title: m[1] })],
+];
+export function updateText(u) {
+  for (const [re, fn] of UPDATE_PATTERNS) {
+    const m = u.text.match(re);
+    if (m) return fn(m);
+  }
+  return u.text;
+}
+
 export const reactionCount = (r) => Object.values(r.reactions).reduce((a, b) => a + b, 0);
 export const taggedNames = (r) => r.tagged.map((o) => o.name).join(' · ');
 
@@ -62,7 +121,7 @@ function openDays(r) {
 }
 
 /** Card used in the Verified Reports feed, search results and My Reports (design 32/36/46). */
-export function reportCard(r, { link = `#/report/${r.id}` } = {}) {
+export function reportCard(r, { from = 'feed', link = `#/report/${r.id}?from=${from}` } = {}) {
   const verified = r.status === 'VERIFIED';
   return html`<article class="card report-card" data-report="${r.id}">
     <a href="${link}" tabindex="-1" aria-hidden="true">${photo(r)}</a>

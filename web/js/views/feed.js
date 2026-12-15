@@ -26,7 +26,7 @@ function wireCardActions(list) {
 export async function feedView(root, { query }) {
   const filter = ['long', 'recent'].includes(query.f) ? query.f : '';
   const pills = [['', t('allReports'), ''], ['long', t('longUnresolved'), 'alert'], ['recent', t('recent'), '']];
-  render(root, html`<main class="page">
+  render(root, html`<main class="page wide">
     <div style="margin-top:12px">${pageHead(t('feedTitle'), t('feedLead'))}</div>
     <div class="chips" role="group" aria-label="${t('filter')}" style="margin:-4px 0 20px">
       ${pills.map(([v, label, cls]) => html`<button class="pill ${cls}" type="button" data-f="${v}" aria-pressed="${v === filter}">${label}</button>`)}
@@ -46,7 +46,7 @@ export async function feedView(root, { query }) {
 
 export async function searchView(root, { query }) {
   const q = (query.q || '').trim();
-  render(root, html`<main class="page">
+  render(root, html`<main class="page wide">
     ${subbar('history')}
     ${pageHead(t('searchTitle'), t('searchLead'))}
     <form id="search-form" novalidate role="search">
@@ -100,7 +100,7 @@ export async function searchView(root, { query }) {
     const res = await get('/api/search?q=' + encodeURIComponent(q));
     render(out, res.results.length
       ? html`<p class="count" style="margin-top:0">${t('resultsFor', { n: res.results.length, q: res.query })}</p>
-        <div class="list">${res.results.map((r) => reportCard(r))}</div>`
+        <div class="list">${res.results.map((r) => reportCard(r, { from: 'search' }))}</div>`
       : html`<section class="card center"><div style="font-size:40px;line-height:56px;color:var(--muted)">${ic('search', 40)}</div>
           <div class="h17" style="font-size:20px">${t('noResults')}</div><p class="desc">${t('noResultsLead', { q })}</p></section>
         <button class="btn btn-secondary mt" type="button" id="again">${t('tryAnother')}</button>`);

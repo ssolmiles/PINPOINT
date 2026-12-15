@@ -10,9 +10,11 @@ public class Official {
     public String name;
     public String position;
     public String description;
+    /** Filipino description; English is shown when there is none. */
+    public String descriptionFil;
 
     public Map<String, Object> toMap() {
-        return Json.obj("id", id, "name", name, "position", position, "description", description);
+        return Json.obj("id", id, "name", name, "position", position, "description", description, "descriptionFil", descriptionFil);
     }
 
     public static Official fromMap(Map<String, Object> m) {
@@ -21,6 +23,7 @@ public class Official {
         o.name = Json.str(m, "name");
         o.position = Json.str(m, "position");
         o.description = Json.str(m, "description");
+        o.descriptionFil = Json.str(m, "descriptionFil");
         return o;
     }
 }

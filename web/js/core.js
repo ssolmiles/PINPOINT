@@ -102,7 +102,7 @@ export function showFormError(form, err) {
   const field = err?.field ? form.querySelector(`[data-field="${err.field}"]`) : null;
   if (field) {
     field.classList.add('has-error');
-    const input = field.querySelector('input, textarea');
+    const input = field.querySelector('input, select, textarea');
     input?.setAttribute('aria-invalid', 'true');
     input?.focus({ preventScroll: true });
   }
@@ -157,7 +157,7 @@ export function toastError(err) {
 export function confirmDialog({ title, body, confirm, cancel = t('cancel'), danger = true }) {
   return new Promise((resolve) => {
     const d = document.createElement('dialog');
-    render(d, html`<div class="badge-ico">${ic('warning', 22)}</div><h2>${title}</h2><p>${body}</p>
+    render(d, html`<div class="dialog-head"><span class="badge-ico">${ic('warning', 22)}</span><h2>${title}</h2></div><p>${body}</p>
       <div class="actions"><button class="btn btn-secondary" value="no">${cancel}</button>
       <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" value="yes">${confirm}</button></div>`);
     document.body.appendChild(d);
@@ -189,7 +189,13 @@ export function openSheet(content, { label = '', onClose } = {}) {
   document.body.appendChild(scrim);
   const sheet = scrim.firstElementChild;
   const prevFocus = document.activeElement;
+  // While a sheet is open the page behind it (map, navigation) cannot be clicked, scrolled or tabbed to.
+  const app = document.getElementById('app');
+  app.inert = true;
+  document.documentElement.classList.add('modal-open');
   const close = () => {
+    app.inert = false;
+    document.documentElement.classList.remove('modal-open');
     scrim.remove();
     document.removeEventListener('keydown', onKey);
     prevFocus?.focus?.();

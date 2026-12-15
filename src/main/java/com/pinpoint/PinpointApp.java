@@ -10,6 +10,7 @@ import com.pinpoint.http.SessionStore;
 import com.pinpoint.http.StaticFileHandler;
 import com.pinpoint.service.AdminService;
 import com.pinpoint.service.AuthService;
+import com.pinpoint.service.Geocoder;
 import com.pinpoint.service.ImageStore;
 import com.pinpoint.service.InteractionService;
 import com.pinpoint.service.LeaderboardService;
@@ -40,22 +41,23 @@ public final class PinpointApp {
 
         Database db = new Database(config.dataDir);
         SessionStore sessions = new SessionStore();
-        Mailer mailer = new Mailer(config.dataDir);
+        Mailer mailer = new Mailer(config.dataDir, config.properties);
         ProfanityFilter profanity = new ProfanityFilter(config.profanityFile);
         ImageStore images = new ImageStore(config.dataDir);
         NotificationService notifications = new NotificationService(db);
 
-        AuthService auth = new AuthService(db, sessions, mailer);
+        AuthService auth = new AuthService(db, sessions, mailer, profanity);
         ReportService reports = new ReportService(db, config, profanity, images, notifications);
         InteractionService interactions = new InteractionService(db, profanity, notifications);
-        AdminService admin = new AdminService(db, config, images, notifications, profanity);
+        AdminService admin = new AdminService(db, notifications, profanity);
         LeaderboardService leaderboard = new LeaderboardService(db);
         Views views = new Views(db, config, interactions);
+        Geocoder geocoder = new Geocoder(config.properties);
 
-        DemoSeeder.seed(db, auth, config);
+        DemoSeeder.seed(db, auth, config, images);
 
         Router router = new Router(db, sessions, new StaticFileHandler(config.webDir));
-        new Api(db, config, sessions, auth, reports, interactions, admin, leaderboard, notifications, images, views)
+        new Api(db, config, sessions, auth, reports, interactions, admin, leaderboard, notifications, images, views, mailer, geocoder)
                 .register(router);
 
         HttpServer server = HttpServer.create(new InetSocketAddress(config.port), 0);

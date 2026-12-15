@@ -24,35 +24,49 @@ public class AuthService {
     private final Database db;
     private final SessionStore sessions;
     private final Mailer mailer;
+    private final ProfanityFilter profanity;
     private final Map<String, Failures> failedLogins = new HashMap<>();
     private final Map<String, ResetCode> resetCodes = new HashMap<>();
     private final SecureRandom random = new SecureRandom();
 
-    public AuthService(Database db, SessionStore sessions, Mailer mailer) {
+    public AuthService(Database db, SessionStore sessions, Mailer mailer, ProfanityFilter profanity) {
         this.db = db;
+        this.profanity = profanity;
         this.sessions = sessions;
         this.mailer = mailer;
     }
 
-    public User register(String email, String address, String password) {
-        // Same order as the Create Account screens: empty fields, then format, then duplicates.
-        if (isBlank(email) || isBlank(address) || password == null || password.isEmpty()) {
-            String field = isBlank(email) ? "email" : isBlank(address) ? "address" : "password";
-            throw ApiException.badRequest("EMPTY_FIELDS", Validator.EMPTY_MESSAGE, field);
-        }
+    /**
+     * Create Account. The address is a typed street plus a barangay picked from the list
+     * (QA: dropdown with typing). Checks run top to bottom in the form's order.
+     */
+    public User register(String username, String email, String street, String barangay, String password, String language) {
+        String name = Validator.username(username);
         String cleanEmail = Validator.email(email);
-        String cleanAddress = Validator.maxLength(Validator.cleanText(address), 160, "address", "Address");
+        String cleanStreet = Validator.meaningful(Validator.required(Validator.cleanText(street), "street"), "street");
+        Validator.maxLength(cleanStreet, 100, "street", "Street");
+        String brgy = Places.requireBarangay(barangay);
         Validator.password(password, "password");
+        profanity.check(name + " " + cleanStreet, "username", "username or street");
+        if (db.userByUsername(name).isPresent()) {
+            throw ApiException.badRequest("USERNAME_TAKEN", "That username is already taken.", "username");
+        }
         if (db.userByEmail(cleanEmail).isPresent()) {
             throw ApiException.badRequest("ACCOUNT_EXISTS", "Account already exists", "email");
         }
-        return createUser(cleanEmail, cleanAddress, password, Role.USER);
+        User u = createUser(name, cleanEmail, Places.compose(cleanStreet, brgy) + ", San Pedro, Laguna", password, Role.USER);
+        if ("fil".equals(language)) {
+            u.language = "fil";
+            db.save();
+        }
+        return u;
     }
 
     /** Used by registration and the first-run seeder. */
-    public User createUser(String email, String address, String password, Role role) {
+    public User createUser(String username, String email, String address, String password, Role role) {
         User u = new User();
         u.id = db.newUserId();
+        u.username = username;
         u.email = email.trim().toLowerCase();
         u.address = address;
         u.passwordSalt = PasswordHasher.newSalt();
@@ -66,7 +80,7 @@ public class AuthService {
 
     public User login(String email, String password) {
         if (isBlank(email) || password == null || password.isEmpty()) {
-            throw ApiException.badRequest("EMPTY_FIELDS", Validator.EMPTY_MESSAGE, isBlank(email) ? "email" : "password");
+            throw Validator.empty(isBlank(email) ? "email" : "password");
         }
         String key = email.trim().toLowerCase();
         Failures f = failedLogins.get(key);
@@ -91,7 +105,10 @@ public class AuthService {
         return user;
     }
 
-    /** Step 1 of password recovery: email a 6-digit code. Always answers the same way to avoid leaking accounts. */
+    /**
+     * Step 1 of password recovery: email a 6-digit code. Unknown emails get the same answer,
+     * so the form does not reveal who has an account.
+     */
     public void requestReset(String email) {
         String clean = Validator.email(email);
         User user = db.userByEmail(clean).orElse(null);
@@ -104,9 +121,13 @@ public class AuthService {
         String code = String.format("%06d", random.nextInt(1_000_000));
         String salt = PasswordHasher.newSalt();
         resetCodes.put(clean, new ResetCode(PasswordHasher.hash(code, salt), salt, now + CODE_TTL_MS, 0, now));
-        mailer.send(clean, "Your PINPOINT verification code",
-                "Your verification code is " + code + ".\nIt expires in 10 minutes. "
+        boolean sent = mailer.send(clean, "Your PINPOINT verification code",
+                "Your PINPOINT verification code is " + code + ".\n\nIt expires in 10 minutes. "
                         + "If you did not ask to reset your password, you can ignore this email.");
+        if (!sent) {
+            resetCodes.remove(clean);
+            throw new ApiException(503, "MAIL_FAILED", "We could not send the email right now. Please try again in a few minutes.", "email");
+        }
     }
 
     /** Step 2: check the code (does not use it up, so the user can then choose a new password). */
@@ -129,7 +150,7 @@ public class AuthService {
 
     private void checkCode(String email, String code, boolean consume) {
         if (code == null || !code.trim().matches("\\d{6}")) {
-            throw ApiException.badRequest("INVALID_CODE", "Enter the 6-digit code from your email.", "code");
+            throw ApiException.badRequest("INVALID_CODE", "Please enter the correct verification code.", "code");
         }
         ResetCode rc = resetCodes.get(email);
         long now = System.currentTimeMillis();
@@ -145,7 +166,7 @@ public class AuthService {
     }
 
     private static ApiException invalidCode() {
-        return ApiException.badRequest("INVALID_CODE", "That code is not correct.", "code");
+        return ApiException.badRequest("INVALID_CODE", "Please enter the correct verification code.", "code");
     }
 
     private static boolean isBlank(String s) {

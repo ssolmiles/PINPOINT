@@ -10,6 +10,7 @@ import java.util.Map;
 public class User {
     public long id;
     public String email;
+    public String username;            // public name on comments, the feed and notifications
     public String address;
     public String passwordHash;
     public String passwordSalt;
@@ -21,6 +22,13 @@ public class User {
     public List<String> recentSearches = new ArrayList<>();
 
     public boolean isAdmin() { return role == Role.ADMIN; }
+
+    /** Public name: the username chosen at registration (older accounts fall back to the email's first part). */
+    public String publicName() {
+        if (isAdmin()) return "PINPOINT Moderator";
+        if (username != null && !username.isBlank()) return username;
+        return email.substring(0, email.indexOf('@'));
+    }
 
     /** Account name built from the email: "alex.rivera@…" becomes "Alex Rivera". Shown to its owner and to admins only. */
     public String fullName() {
@@ -36,7 +44,7 @@ public class User {
 
     public Map<String, Object> toMap() {
         return Json.obj(
-                "id", id, "email", email, "address", address,
+                "id", id, "email", email, "username", username, "address", address,
                 "passwordHash", passwordHash, "passwordSalt", passwordSalt,
                 "role", role, "language", language, "theme", theme,
                 "createdAt", createdAt, "suspended", suspended,
@@ -47,6 +55,7 @@ public class User {
         User u = new User();
         u.id = Json.lng(m, "id", 0);
         u.email = Json.str(m, "email");
+        u.username = Json.str(m, "username");
         u.address = Json.str(m, "address");
         u.passwordHash = Json.str(m, "passwordHash");
         u.passwordSalt = Json.str(m, "passwordSalt");

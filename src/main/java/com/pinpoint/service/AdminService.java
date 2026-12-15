@@ -1,6 +1,5 @@
 package com.pinpoint.service;
 
-import com.pinpoint.config.AppConfig;
 import com.pinpoint.db.Database;
 import com.pinpoint.http.ApiException;
 import com.pinpoint.model.NotificationType;
@@ -22,16 +21,11 @@ import java.util.Map;
  */
 public class AdminService {
     private final Database db;
-    private final AppConfig config;
-    private final ImageStore images;
     private final NotificationService notifications;
     private final ProfanityFilter profanity;
 
-    public AdminService(Database db, AppConfig config, ImageStore images, NotificationService notifications,
-                        ProfanityFilter profanity) {
+    public AdminService(Database db, NotificationService notifications, ProfanityFilter profanity) {
         this.db = db;
-        this.config = config;
-        this.images = images;
         this.notifications = notifications;
         this.profanity = profanity;
     }
@@ -48,7 +42,15 @@ public class AdminService {
                 .sorted(Comparator.comparingLong((Report r) -> r.updatedAt).reversed()).limit(30).toList();
     }
 
-    /** Step 1 of the protocol: is the submitter's account eligible? Shown to the moderator as a checklist. */
+    /** A report can only be verified with photo evidence that is still attached (QA: no Verified without a photo). */
+    static boolean hasPhoto(Report r) {
+        return r.photoFile != null && !r.photoRemoved;
+    }
+
+    /**
+     * Step 1 of the protocol: is the submitter's account eligible, and is there photo evidence?
+     * Each check has a key the browser turns into a sentence in the user's language.
+     */
     public Map<String, Object> eligibility(Report r) {
         User owner = db.userById(r.ownerId).orElse(null);
         List<Object> checks = new ArrayList<>();
@@ -56,21 +58,21 @@ public class AdminService {
         boolean active = owner != null && !owner.suspended;
         long rejected = db.reports.stream().filter(x -> x.ownerId == r.ownerId && x.status == ReportStatus.REJECTED).count();
         long joinedDays = owner == null ? 0 : (now - owner.createdAt) / Hazard.DAY_MS;
-        boolean photo = r.photoFile != null && !r.photoRemoved;
-        checks.add(Json.obj("label", "Account active (not suspended)", "ok", active));
-        checks.add(Json.obj("label", "Fewer than 3 rejected reports (has " + rejected + ")", "ok", rejected < 3));
-        checks.add(Json.obj("label", "Photo evidence attached", "ok", photo || r.sample));
-        checks.add(Json.obj("label", "Member for " + joinedDays + " day" + (joinedDays == 1 ? "" : "s"), "ok", true));
+        boolean photo = hasPhoto(r);
+        checks.add(Json.obj("key", "active", "ok", active));
+        checks.add(Json.obj("key", "rejections", "n", rejected, "ok", rejected < 3));
+        checks.add(Json.obj("key", "photo", "ok", photo));
+        checks.add(Json.obj("key", "member", "n", joinedDays, "ok", true));
         boolean eligible = active && rejected < 3;
-        return Json.obj("eligible", eligible, "checks", checks,
+        return Json.obj("eligible", eligible, "hasPhoto", photo, "checks", checks,
                 "submitterId", owner == null ? null : owner.id,
-                "submitterName", owner == null ? "Former member" : owner.fullName(),
+                "submitterName", owner == null ? "Former member" : owner.publicName(),
                 "submitterReports", db.reports.stream().filter(x -> x.ownerId == r.ownerId).count(),
                 "submitterSuspended", owner != null && owner.suspended);
     }
 
     /** Step 2: evaluate the evidence and publish or reject. */
-    public Report decide(User admin, long id, String decision, String reason, String note, boolean removePhoto) {
+    public Report decide(User admin, long id, String decision, String reason, String note) {
         Report r = db.reportById(id).orElseThrow(() -> ApiException.notFound("That report could not be found."));
         if (r.status != ReportStatus.PENDING) {
             throw ApiException.badRequest("NOT_PENDING", "This report is not waiting for review.", null);
@@ -81,22 +83,19 @@ public class AdminService {
                 throw ApiException.badRequest("NOT_ELIGIBLE",
                         "The submitter's account is not eligible. Reject the report or lift the suspension first.", null);
             }
-            if (removePhoto && r.photoFile != null) {
-                images.delete(r.photoFile);
-                r.photoRemoved = true;
+            if (!hasPhoto(r)) {
+                throw ApiException.badRequest("PHOTO_REQUIRED",
+                        "A report needs a clear photo before it can be verified. Reject it and ask for a new photo.", null);
             }
             r.status = ReportStatus.VERIFIED;
             r.verifiedAt = now;
             r.updatedAt = now;
             r.rejectReason = null;
-            r.updates.add(new ReportUpdate(now, "VERIFIED", removePhoto
-                    ? "Verified and published. The photo was removed to protect privacy."
-                    : "Verified and published on the public map."));
-            notifications.notify(r.ownerId, admin.id, NotificationType.VERIFIED, r.id,
-                    "Your report " + r.code + " (" + r.title + ") was verified and is now on the public map.", true);
+            r.updates.add(new ReportUpdate(now, "VERIFIED", "Verified and published on the public map."));
+            notifications.notify(r.ownerId, admin.id, NotificationType.VERIFIED, r.id, true,
+                    "verified", "code", r.code, "title", r.title);
         } else if ("reject".equalsIgnoreCase(decision)) {
-            String why = Validator.cleanText(reason);
-            Validator.required(why, "reason");
+            String why = Validator.meaningful(Validator.required(Validator.cleanText(reason), "reason"), "reason");
             Validator.maxLength(why, 200, "reason", "Reason");
             String extra = Validator.maxLength(Validator.cleanText(note), 200, "note", "Note to reporter");
             boolean hasNote = extra != null && !extra.isEmpty();
@@ -104,8 +103,8 @@ public class AdminService {
             r.rejectReason = why;
             r.updatedAt = now;
             r.updates.add(new ReportUpdate(now, "REJECTED", "Not approved: " + why));
-            notifications.notify(r.ownerId, admin.id, NotificationType.REJECTED, r.id,
-                    "Your report " + r.code + " was not approved: " + why + (hasNote ? " Note: " + extra : ""), true);
+            notifications.notify(r.ownerId, admin.id, NotificationType.REJECTED, r.id, true,
+                    hasNote ? "rejectedNote" : "rejected", "code", r.code, "reason", why, "note", hasNote ? extra : "");
         } else {
             throw ApiException.badRequest("INVALID_DECISION", "Choose approve or reject.", "decision");
         }
@@ -136,14 +135,14 @@ public class AdminService {
             r.resolvedAt = now;
             r.resolvedByOfficialId = o.id;
             text = "Resolved. Credited to " + o.name + " (" + o.position + ").";
-            notifications.notify(r.ownerId, admin.id, NotificationType.TAG, r.id,
-                    o.name + " was tagged as resolving your report " + r.code + ".", true);
+            notifications.notify(r.ownerId, admin.id, NotificationType.TAG, r.id, true,
+                    "resolved", "official", o.name, "code", r.code);
         } else {
             r.resolvedAt = 0;
             r.resolvedByOfficialId = null;
             text = state == Progress.IN_PROGRESS ? "Marked as in progress." : "Reopened.";
-            notifications.notify(r.ownerId, admin.id, NotificationType.PROGRESS, r.id,
-                    "Your report " + r.code + " is now: " + state.label + ".", true);
+            notifications.notify(r.ownerId, admin.id, NotificationType.PROGRESS, r.id, true,
+                    state == Progress.IN_PROGRESS ? "inProgress" : "reopened", "code", r.code);
         }
         if (cleanNote != null && !cleanNote.isEmpty()) text += " Note: " + cleanNote;
         r.progress = state;
@@ -157,12 +156,11 @@ public class AdminService {
     public Report edit(User admin, long id, Map<String, Object> body) {
         Report r = db.reportById(id).filter(x -> x.status != ReportStatus.DELETED)
                 .orElseThrow(() -> ApiException.notFound("That report could not be found."));
-        String title = Validator.required(Validator.cleanText(Json.str(body, "title")), "title");
-        String location = Validator.required(Validator.cleanText(Json.str(body, "locationText")), "locationText");
-        String description = Validator.required(Validator.cleanText(Json.str(body, "description")), "description");
-        String reason = Validator.required(Validator.cleanText(Json.str(body, "reason")), "reason");
+        String title = text(body, "title");
+        String location = ReportService.location(body);
+        String description = text(body, "description");
+        String reason = text(body, "reason");
         Validator.maxLength(title, ReportService.TITLE_MAX, "title", "Title");
-        Validator.maxLength(location, ReportService.LOCATION_MAX, "locationText", "Location");
         Validator.minLength(description, ReportService.DESCRIPTION_MIN, "description", "Description");
         Validator.maxLength(description, ReportService.DESCRIPTION_MAX, "description", "Description");
         Validator.maxLength(reason, 200, "reason", "Reason for edit");
@@ -174,8 +172,8 @@ public class AdminService {
         r.description = description;
         r.updatedAt = now;
         r.updates.add(new ReportUpdate(now, "EDITED", "Edited by a moderator: " + reason));
-        notifications.notify(r.ownerId, admin.id, NotificationType.EDITED, r.id,
-                "A moderator edited your report " + r.code + ". Reason: " + reason, true);
+        notifications.notify(r.ownerId, admin.id, NotificationType.EDITED, r.id, true,
+                "editedByModerator", "code", r.code, "reason", reason);
         String state = Json.str(body, "progress");
         if (r.isPublic() && state != null && !state.equalsIgnoreCase(r.progress.name())) {
             Object off = body.get("officialId");
@@ -189,17 +187,22 @@ public class AdminService {
     public Report remove(User admin, long id, String reason) {
         Report r = db.reportById(id).orElseThrow(() -> ApiException.notFound("That report could not be found."));
         if (r.status == ReportStatus.DELETED) return r;
-        String why = Validator.required(Validator.cleanText(reason), "reason");
+        String why = Validator.meaningful(Validator.required(Validator.cleanText(reason), "reason"), "reason");
         Validator.maxLength(why, 200, "reason", "Reason for deletion");
         long now = System.currentTimeMillis();
         r.status = ReportStatus.DELETED;
         r.deletedAt = now;
         r.updatedAt = now;
         r.updates.add(new ReportUpdate(now, "DELETED", "Removed by a moderator: " + why));
-        notifications.notify(r.ownerId, admin.id, NotificationType.DELETED, r.id,
-                "A moderator removed your report " + r.code + " (" + r.title + "). Reason: " + why, true);
+        notifications.notify(r.ownerId, admin.id, NotificationType.DELETED, r.id, true,
+                "deletedByModerator", "code", r.code, "title", r.title, "reason", why);
         db.save();
         return r;
+    }
+
+    /** A required free-text field that must contain letters or numbers. */
+    private static String text(Map<String, Object> body, String field) {
+        return Validator.meaningful(Validator.required(Validator.cleanText(Json.str(body, field)), field), field);
     }
 
     /** Every report one user submitted, newest first (screen 59, "Reports by user"). */

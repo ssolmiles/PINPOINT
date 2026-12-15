@@ -47,7 +47,18 @@ public class StaticFileHandler implements HttpHandler {
         String name = file.getFileName().toString();
         String ext = name.contains(".") ? name.substring(name.lastIndexOf('.') + 1).toLowerCase() : "";
         String type = TYPES.getOrDefault(ext, "application/octet-stream");
-        ex.getResponseHeaders().set("Cache-Control", ext.equals("html") ? "no-cache" : "public, max-age=300");
+        // Code (html, js, css) is revalidated on every load so an update never mixes old and new modules;
+        // the ETag keeps that cheap (304 when unchanged). Images may be reused for five minutes.
+        boolean code = ext.equals("html") || ext.equals("js") || ext.equals("css") || ext.equals("webmanifest");
+        String etag = "\"" + Long.toHexString(Files.getLastModifiedTime(file).toMillis()) + "-" + Long.toHexString(Files.size(file)) + "\"";
+        ex.getResponseHeaders().set("Cache-Control", code ? "no-cache" : "public, max-age=300");
+        ex.getResponseHeaders().set("ETag", etag);
+        if (etag.equals(ex.getRequestHeaders().getFirst("If-None-Match"))) {
+            Router.securityHeaders(ex);
+            ex.sendResponseHeaders(304, -1);
+            ex.close();
+            return;
+        }
         send(ex, 200, type, Files.readAllBytes(file), method);
     }
 

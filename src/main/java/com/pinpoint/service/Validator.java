@@ -3,20 +3,52 @@ package com.pinpoint.service;
 import com.pinpoint.http.ApiException;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Input validation shared by all modules. Messages match the wording in the original screens. */
+/**
+ * Input validation shared by all modules. Every message names the field it is about
+ * (QA: "use simple and specific messages"); the browser shows the same message in the user's language.
+ */
 public final class Validator {
-    public static final String EMPTY_MESSAGE = "Please enter an input";
     private static final Pattern EMAIL = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
+    private static final Pattern USERNAME = Pattern.compile("^[A-Za-z][A-Za-z0-9._]{2,19}$");
+    private static final Pattern MEANINGFUL = Pattern.compile(".*[\\p{L}\\p{N}].*", Pattern.DOTALL);
+
+    /** How each form field is named in messages. */
+    private static final Map<String, String> LABELS = Map.ofEntries(
+            Map.entry("email", "email address"), Map.entry("password", "password"), Map.entry("username", "username"),
+            Map.entry("street", "street"), Map.entry("barangay", "barangay"), Map.entry("address", "address"),
+            Map.entry("title", "report title"), Map.entry("description", "description"),
+            Map.entry("locationText", "location"), Map.entry("category", "hazard type"),
+            Map.entry("customHazard", "hazard name"), Map.entry("photo", "photo"), Map.entry("text", "comment"),
+            Map.entry("reason", "reason"), Map.entry("code", "verification code"), Map.entry("url", "link"),
+            Map.entry("name", "name"), Map.entry("position", "position"));
 
     private Validator() { }
 
+    static String label(String field) {
+        return LABELS.getOrDefault(field, "input");
+    }
+
+    public static ApiException empty(String field) {
+        // Pick-from-a-list fields say "choose"; typed fields say "enter".
+        boolean choice = field.equals("category") || field.equals("barangay") || field.equals("photo");
+        return ApiException.badRequest("EMPTY_FIELDS",
+                (choice ? "Please choose a " : "Please enter your ") + label(field) + ".", field);
+    }
+
     public static String required(String value, String field) {
-        if (value == null || value.isBlank()) {
-            throw ApiException.badRequest("EMPTY_FIELDS", EMPTY_MESSAGE, field);
-        }
+        if (value == null || value.isBlank()) throw empty(field);
         return value.trim();
+    }
+
+    /** Text that is only symbols ("!!!") is not a real title, location or description. */
+    public static String meaningful(String value, String field) {
+        if (value != null && !MEANINGFUL.matcher(value).matches()) {
+            throw ApiException.badRequest("INVALID_INPUT", "Please enter a valid " + label(field) + ".", field);
+        }
+        return value;
     }
 
     public static String email(String value) {
@@ -27,9 +59,23 @@ public final class Validator {
         return v;
     }
 
+    /** 3–20 letters, numbers, dots or underscores, starting with a letter. Shown publicly instead of the email. */
+    public static String username(String value) {
+        String v = required(value, "username");
+        if (!USERNAME.matcher(v).matches()) {
+            throw ApiException.badRequest("INVALID_USERNAME",
+                    "Use 3–20 letters, numbers, dots or underscores, starting with a letter.", "username");
+        }
+        String lower = v.toLowerCase();
+        if (lower.contains("admin") || lower.contains("moderator") || lower.contains("pinpoint")) {
+            throw ApiException.badRequest("RESERVED_USERNAME", "That username is reserved. Choose another one.", "username");
+        }
+        return v;
+    }
+
     /** Registration rule from the proposal: 8–12 characters. */
     public static String password(String value, String field) {
-        if (value == null || value.isEmpty()) throw ApiException.badRequest("EMPTY_FIELDS", EMPTY_MESSAGE, field);
+        if (value == null || value.isEmpty()) throw empty(field);
         if (value.length() < 8 || value.length() > 12) {
             throw ApiException.badRequest("PASSWORD_LENGTH", "Use 8–12 characters.", field);
         }
@@ -54,7 +100,7 @@ public final class Validator {
         if (lat == null || lng == null || lat.isNaN() || lng.isNaN()
                 || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
             throw ApiException.badRequest("LOCATION_REQUIRED",
-                    "Choose the spot on the map or use your current location.", "location");
+                    "Place the pin on the map or use your current location.", "location");
         }
     }
 

@@ -2,7 +2,7 @@
 // Settings (41) and Log Out (42).
 import { html, render, ic, get, post, put, $, toastError, busy, ago, dateTime, notice, statusChip, chip } from '../core.js';
 import { t } from '../i18n.js';
-import { state, go, subbar, pageHead, wireBack, bottomNav, reportCard, photo, emptyState, applyTheme, applyLang } from './shared.js';
+import { state, go, subbar, pageHead, wireBack, bottomNav, reportCard, photo, emptyState, applyTheme, applyLang, updateText } from './shared.js';
 
 const KIND = {
   REACTION: ['heart', 'kindReaction'], COMMENT: ['reply', 'kindComment'], TAG: ['at', 'kindTagged'],
@@ -21,7 +21,7 @@ export async function accountView(root) {
     ${subbar('history', html`<a href="#/search">${t('searchTitle')}</a>`)}
     ${pageHead(t('account'), t('accountLead'))}
     <section class="card identity">
-      <div class="h17">${u.name}</div>
+      <div class="h17">${u.isAdmin ? u.name : "@" + u.username}</div>
       <div class="role">${u.isAdmin ? t('administrator') : t('resident')}${brgy}</div>
       <div class="meta">${u.address || state.config.areaName}<br>${u.email}</div>
       <div class="totals" id="totals"><div><b>–</b><span>${t('reports')}</span></div><div><b>–</b><span>${t('verified')}</span></div>
@@ -104,7 +104,7 @@ export async function inboxItemView(root, { params }) {
       <h2 class="title" style="font-size:20px;line-height:28px;margin-top:20px">${r.title}</h2>
       <p class="body-text" style="margin-top:12px">${r.description}</p>
       ${latest ? html`<section class="card mt"><div class="meta" style="font-weight:600;color:var(--heading)">${r.resolvedBy?.name || r.tagged[0]?.name || t('moderator')} · ${dateTime(latest.at)}</div>
-        <p class="desc">${latest.text}</p></section>` : ''}
+        <p class="desc">${updateText(latest)}</p></section>` : ''}
       <a class="btn btn-secondary mt" href="#/report/${r.id}?from=inbox">${t('viewReport')}</a>`}
     <a class="btn ${gone ? 'btn-secondary' : 'btn-primary'} mt" href="#/inbox">${t('backToInbox')}</a>
     ${bottomNav('account')}
@@ -127,9 +127,9 @@ function summary(r, extra) {
 const tabBody = {
   VERIFIED: (list) => list.map((r) => {
     const u = r.latestUpdate && ['PROGRESS', 'RESOLVED', 'EDITED'].includes(r.latestUpdate.kind) ? r.latestUpdate : null;
-    return html`${reportCard(r, { link: `#/report/${r.id}?from=mine` })}
+    return html`${reportCard(r, { from: 'mine' })}
       ${u ? html`<section class="card update-card"><div class="meta-row" style="margin-top:0">${statusChip(r)}</div>
-        <div class="who">${r.resolvedBy?.name || r.tagged[0]?.name || t('moderator')} · ${dateTime(u.at)}</div><p class="what">${u.text}</p></section>` : ''}`;
+        <div class="who">${r.resolvedBy?.name || r.tagged[0]?.name || t('moderator')} · ${dateTime(u.at)}</div><p class="what">${updateText(u)}</p></section>` : ''}`;
   }),
   PENDING: (list) => list.map((r) => html`${summary(r, html`<div class="meta-row">${chip('pending', t('pending'))}</div><p class="desc">${t('inQueue')}</p>`)}
     <a class="btn btn-primary mt" href="#/report/${r.id}?from=mine">${t('viewReport')}</a>`),

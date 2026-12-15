@@ -88,7 +88,7 @@ public class LeaderboardService {
                     "officialId", t.official.id,
                     "name", t.official.name,
                     "position", t.official.position,
-                    "description", t.official.description,
+                    "description", t.official.description, "descriptionFil", t.official.descriptionFil,
                     "resolutions", t.resolutions,
                     "avgDaysToResolve", Math.round((double) t.totalDays / t.resolutions * 10) / 10.0,
                     "badge", rank == 1 ? LEADER : RESPONDER));

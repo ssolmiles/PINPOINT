@@ -15,6 +15,7 @@ import com.pinpoint.model.User;
 import com.pinpoint.service.Hazard;
 import com.pinpoint.service.InteractionService;
 import com.pinpoint.service.LeaderboardService;
+import com.pinpoint.service.Messages;
 import com.pinpoint.service.Places;
 import com.pinpoint.service.ReportService;
 import com.pinpoint.util.Json;
@@ -41,19 +42,15 @@ public class Views {
 
     public Map<String, Object> me(User u, long unread) {
         return Json.obj(
-                "id", u.id, "email", u.email, "name", u.fullName(), "address", u.address,
-                "barangay", Places.barangayOf(u.address), "role", u.role,
+                "id", u.id, "email", u.email, "name", u.fullName(), "username", u.publicName(), "address", u.address,
+                "street", Places.streetOf(u.address), "barangay", Places.barangayOf(u.address), "role", u.role,
                 "isAdmin", u.isAdmin(), "language", u.language, "theme", u.theme, "suspended", u.suspended,
                 "createdAt", u.createdAt, "unread", unread);
     }
 
-    /** Public display name: never the email. Residents appear as "Kapitbahay · Landayan" (neighbour · barangay). */
+    /** Public display name: the account's username (QA: citizen names), never the email or address. */
     public String displayName(long userId) {
-        User u = db.userById(userId).orElse(null);
-        if (u == null) return "Former member";
-        if (u.isAdmin()) return "PINPOINT Moderator";
-        String brgy = Places.barangayOf(u.address);
-        return brgy == null ? "Kapitbahay" : "Kapitbahay · " + brgy;
+        return db.userById(userId).map(User::publicName).orElse("Former member");
     }
 
     private List<Object> tagged(Report r) {
@@ -75,6 +72,7 @@ public class Views {
         m.put("title", r.title);
         m.put("description", r.description);
         m.put("locationText", r.locationText);
+        m.put("street", Places.streetOf(r.locationText));
         m.put("barangay", Places.barangayOf(r.locationText));
         m.put("lat", r.lat);
         m.put("lng", r.lng);
@@ -104,7 +102,7 @@ public class Views {
         if (r.status == ReportStatus.DELETED) m.put("deletedAt", r.deletedAt);
         if (viewer != null && viewer.isAdmin()) {
             m.put("ownerId", r.ownerId);
-            m.put("reporterName", db.userById(r.ownerId).map(User::fullName).orElse("Former member"));
+            m.put("reporterName", displayName(r.ownerId));
         }
         if (manage && r.rejectReason != null) m.put("rejectReason", r.rejectReason);
 
@@ -167,9 +165,11 @@ public class Views {
                 "period", rec.period(), "resolved", reports(rec.resolved(), viewer), "pending", reports(rec.pending(), viewer));
     }
 
-    public Map<String, Object> notification(Notification n) {
+    public Map<String, Object> notification(Notification n, User reader) {
         String code = db.reportById(n.reportId).map(r -> r.code).orElse(null);
+        String message = n.messageKey == null ? n.message
+                : Messages.text(reader.language, n.messageKey, n.values.toArray(String[]::new));
         return Json.obj("id", n.id, "type", n.type, "reportId", n.reportId, "reportCode", code,
-                "message", n.message, "createdAt", n.createdAt, "read", n.read);
+                "message", message, "createdAt", n.createdAt, "read", n.read);
     }
 }

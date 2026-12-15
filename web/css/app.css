@@ -108,7 +108,8 @@ svg { flex: none; }
 
 .topbar { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin: 0 -8px 27px; }
 .back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 8px; font-size: 14px; font-weight: 600; color: var(--heading); }
-.topbar .app-name { padding: 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 1px; color: var(--accent); }
+.topbar .app-name { display: inline-flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 1px; color: var(--accent); }
+.topbar .app-name img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
 /* account-area header: "‹ Back" left, optional link right */
 .subbar { display: flex; justify-content: space-between; align-items: center; min-height: 20px; margin: 12px 0 32px; font-size: 13px; font-weight: 600; }
 .subbar a, .subbar button { color: var(--accent); font-weight: 600; }
@@ -182,7 +183,8 @@ svg { flex: none; }
   display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px;
   font-size: 13px; line-height: 19px; font-weight: 600; white-space: nowrap;
 }
-.status.pending { background: var(--soft); color: var(--muted); }
+.status.pending { background: var(--soft); color: var(--muted); border: 1px dashed var(--line-strong); }
+[data-theme="dark"] .status.pending { background: rgba(255, 255, 255, .06); color: #E2EDE6; border-color: #8FA698; }
 .status.red { background: var(--red-soft); color: var(--red); }
 .status.amber { background: var(--amber-soft); color: var(--amber-text); }
 .status.green { background: var(--green-soft); color: var(--green); }
@@ -280,8 +282,10 @@ dialog {
   background: var(--surface); color: var(--text);
 }
 dialog::backdrop { background: var(--scrim); }
-dialog .badge-ico { width: 48px; height: 48px; border-radius: var(--radius); display: grid; place-items: center; background: var(--red-soft); color: var(--red); margin-bottom: 16px; }
-dialog h2 { margin: 0; font-size: 27px; line-height: 36px; font-weight: 700; color: var(--heading); }
+dialog .badge-ico { flex: none; width: 44px; height: 44px; border-radius: var(--radius); display: grid; place-items: center; background: var(--red-soft); color: var(--red); }
+dialog h2 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 700; color: var(--heading); }
+dialog > h2 { font-size: 27px; line-height: 36px; }
+.dialog-head { display: flex; align-items: center; gap: 12px; }
 dialog p { margin: 12px 0 0; font-size: 15px; line-height: 22px; color: var(--muted); }
 dialog .btn { min-height: 48px; }
 dialog .actions { margin-top: 32px; }
@@ -332,7 +336,9 @@ dialog .agreement h4 { margin: 14px 0 4px; color: var(--heading); }
 .map-chip.select { position: relative; flex: 1; min-width: 0; color: var(--heading); }
 .map-chip.select select { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .map-chip.select span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.map-zoom { position: absolute; right: 24px; top: 416px; z-index: 10; display: grid; width: 40px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.map-row { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 12px; padding-right: 8px; }
+.map-row .preview-chip { margin-bottom: 0; }
+.map-zoom { flex: none; display: grid; width: 40px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 .map-zoom button { height: 44px; display: grid; place-items: center; color: var(--heading); }
 .map-bottom { position: absolute; left: 16px; right: 16px; bottom: 114px; z-index: 10; }
 .preview-chip { display: flex; align-items: center; gap: 8px; width: max-content; max-width: 100%; margin: 0 auto 16px; height: 40px; padding: 0 14px 0 10px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); font-size: 13px; font-weight: 600; color: var(--heading); }
@@ -348,7 +354,7 @@ dialog .agreement h4 { margin: 14px 0 4px; color: var(--heading); }
 .glance-stat[aria-pressed="true"] .lbl { color: var(--heading); font-weight: 600; text-decoration: underline; }
 .glance-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 11px; line-height: 14px; color: var(--red); }
 .glance-foot.ok { color: var(--green); }
-.outside { position: absolute; left: 24px; right: 24px; top: 358px; z-index: 12; padding: 16px; border-color: var(--red); }
+.outside { position: absolute; left: 24px; right: 24px; top: clamp(220px, 42dvh, 358px); z-index: 12; padding: 16px; border-color: var(--red); }
 .outside .h17 { display: flex; gap: 12px; align-items: center; }
 .outside .h17 svg { color: var(--red); }
 
@@ -521,3 +527,102 @@ dialog .agreement h4 { margin: 14px 0 4px; color: var(--heading); }
 .row-actions a, .row-actions button { min-width: 80px; color: var(--accent); text-align: left; }
 .row-actions .danger { color: var(--red); }
 .big-check { font-size: 36px; line-height: 48px; font-weight: 700; color: var(--accent); }
+
+/* ------------------------------------------------------------------ QA additions */
+.modal-open, .modal-open body { overflow: hidden; }
+.auth-head { margin-bottom: 28px; }
+.auth-head .lead { margin-top: 10px; }
+.auth-form .note { margin-top: 4px; }
+.center-page { justify-content: center; text-align: center; }
+.center-page .success { margin-top: 0; }
+
+/* street + barangay */
+.place-fields { border: 0; padding: 0; margin: 0 0 16px; min-width: 0; }
+.place-fields legend { padding: 0; }
+.place-pair { display: grid; gap: 8px; }
+.brgy { position: relative; }
+.brgy::after { content: ""; position: absolute; right: 18px; top: 50%; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.select { appearance: none; -webkit-appearance: none; padding-right: 40px; cursor: pointer; }
+.select option { background: var(--surface); color: var(--heading); }
+.drop .place-fields { margin-bottom: 12px; }
+.drop .select { min-height: 44px; font-size: 13px; }
+.has-error .input, .has-error .textarea, .has-error .select { border-color: var(--red); }
+
+/* password counter */
+.pw-rule { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.pw-rule.ok { color: var(--green); font-weight: 600; }
+
+/* Drop Pin: address found for the pin, and fields the map filled in */
+.pick-address { display: flex; align-items: flex-start; gap: 8px; min-height: 40px; margin: 12px 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--heading); }
+.pick-address svg { flex: none; margin-top: 1px; color: var(--accent); }
+#fill-note:empty { display: none; }
+#fill-note { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.autofilled { animation: filled 1.6s ease-out; }
+@keyframes filled { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
+
+/* Drop Pin placement map zoom */
+.pick-wrap { position: relative; }
+.zoom { position: absolute; right: 10px; top: 10px; display: grid; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+.zoom button { width: 40px; height: 40px; display: grid; place-items: center; color: var(--heading); }
+.zoom button + button { border-top: 1px solid var(--line); }
+
+/* ------------------------------------------------------------------ responsive */
+/* Small phones (320–374 px): tighter gutters and headings so nothing overflows. */
+@media (max-width: 374px) {
+  .page { padding-left: 16px; padding-right: 16px; }
+  .display { font-size: 30px; line-height: 38px !important; }
+  .title { font-size: 24px; line-height: 32px; }
+  .map-top { padding-left: 16px; padding-right: 16px; }
+  .map-bottom { left: 8px; right: 8px; }
+  .lang-toggle button { padding: 0 7px; }
+  .nav-item { font-size: 9px; }
+  .timeline li { grid-template-columns: 8px 1fr 1fr; gap: 8px; }
+}
+@media (min-width: 480px) {
+  .place-pair { grid-template-columns: 1.4fr 1fr; }
+}
+
+/* Tablets (768 px and up): wider canvas, centered content, two-column report grids, sheets as centered dialogs. */
+@media (min-width: 768px) {
+  #app { max-width: none; }
+  .page { padding: 56px max(40px, calc((100% - 720px) / 2)) 130px; }
+  .page.no-nav { padding-bottom: 48px; }
+  .page.no-nav, .page.auth { padding-left: max(40px, calc((100% - 520px) / 2)); padding-right: max(40px, calc((100% - 520px) / 2)); }
+  .page.wide { padding-left: max(40px, calc((100% - 960px) / 2)); padding-right: max(40px, calc((100% - 960px) / 2)); }
+  .list:has(> .report-card):not(:has(> .update-card)) { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; align-items: start; }
+  .list:has(> .report-card):not(:has(> .update-card)) > * + * { margin-top: 0; }
+  .photo { height: 160px; }
+  .photo.xl { height: 320px; }
+  .photo.lg { height: 260px; }
+  .bottom-nav { max-width: none; padding-left: max(8px, calc((100% - 560px) / 2)); padding-right: max(8px, calc((100% - 560px) / 2)); }
+  .map-page { max-width: none; }
+  .map-top { right: auto; width: 480px; }
+  .map-bottom { right: auto; left: 24px; width: 440px; }
+  .outside { right: auto; width: 432px; }
+  .sheet-scrim { align-items: center; padding: 24px; }
+  .sheet { max-width: 560px; border-radius: 24px; padding: 24px 32px 32px; }
+  .sheet .handle { display: none; }
+  .pick-map { height: 380px; }
+  dialog { max-width: 420px; }
+  .toast-wrap { max-width: 420px; }
+  .drop .hazards { max-width: none; }
+}
+
+/* Desktop (1024 px and up): side navigation rail instead of the bottom bar; the map fills the rest. */
+@media (min-width: 1024px) {
+  body:has(.bottom-nav) #app { padding-left: 112px; }
+  .bottom-nav {
+    left: 0; top: 0; bottom: 0; transform: none; width: 112px; height: auto; padding: 32px 8px;
+    grid-template-columns: 1fr; grid-auto-rows: min-content; align-content: start; gap: 28px;
+    border-top: 0; border-right: 1px solid var(--line);
+  }
+  .bottom-nav::before { content: "PINPOINT"; display: block; text-align: center; font-size: 12px; font-weight: 700; letter-spacing: 1px; color: var(--accent); }
+  .nav-item { font-size: 12px; padding: 6px 0; border-radius: var(--radius); }
+  .nav-item:hover { color: var(--accent); }
+  .nav-drop { margin-top: 0; }
+  .nav-drop .fab { width: 52px; height: 52px; }
+  .page { padding-bottom: 64px; }
+  .map-page { left: 112px; }
+  .map-bottom { bottom: 24px; }
+  .toast-wrap { bottom: 32px; }
+}

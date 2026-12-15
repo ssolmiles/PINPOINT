@@ -28,7 +28,7 @@ public class ImageStore {
     /** Accepts a browser data URL ("data:image/png;base64,....") and returns the stored file name. */
     public String saveDataUrl(String dataUrl) {
         if (dataUrl == null || dataUrl.isBlank()) {
-            throw ApiException.badRequest("EMPTY_FIELDS", Validator.EMPTY_MESSAGE, "photo");
+            throw Validator.empty("photo");
         }
         int comma = dataUrl.indexOf(',');
         if (!dataUrl.startsWith("data:") || comma < 0 || !dataUrl.substring(0, comma).contains(";base64")) {
@@ -55,6 +55,18 @@ public class ImageStore {
         String name = UUID.randomUUID() + "." + ext;
         try {
             Files.write(dir.resolve(name), bytes);
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not store photo", e);
+        }
+        return name;
+    }
+
+    /** Stores a PNG generated on the server (sample-data illustrations) and returns its file name. */
+    public String savePng(byte[] png) {
+        if (!isPng(png)) throw new IllegalArgumentException("Not a PNG");
+        String name = UUID.randomUUID() + ".png";
+        try {
+            Files.write(dir.resolve(name), png);
         } catch (IOException e) {
             throw new IllegalStateException("Could not store photo", e);
         }

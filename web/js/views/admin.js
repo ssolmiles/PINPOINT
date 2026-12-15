@@ -2,7 +2,7 @@
 // edit, soft delete and the saved receipt.
 import { html, render, ic, get, post, put, $, toastError, busy, onSubmit, notice, openSheet, dateTime, statusChip, chip } from '../core.js';
 import { t } from '../i18n.js';
-import { state, go, subbar, pageHead, wireBack, bottomNav, photo, emptyState } from './shared.js';
+import { state, go, subbar, pageHead, wireBack, bottomNav, photo, emptyState, placeFields } from './shared.js';
 
 const brgy = (r) => (r.barangay ? `Brgy. ${r.barangay}` : r.locationText);
 const IMAGE_CHECKS = ['checkClear', 'checkMatches', 'checkInArea', 'checkPrivate'];
@@ -40,7 +40,7 @@ export async function adminView(root, { query }) {
   root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => go('#/admin' + (b.dataset.tab === 'reviewed' ? '?tab=reviewed' : ''))));
   const items = data[tab];
   render($('#items', root), items.length ? items.map((r) => html`<a class="card soft" style="display:block;color:inherit"
-      href="${r.status === 'PENDING' ? `#/admin/review/${r.id}` : `#/report/${r.id}`}">
+      href="${r.status === 'PENDING' ? `#/admin/review/${r.id}` : `#/report/${r.id}?from=admin`}">
       <div class="h17">${r.title}</div><div class="meta" style="margin-top:8px;font-size:12px">#${r.code} · ${r.reporterName}</div>
       <div class="meta-row">${statusChip(r)}</div>
       <div class="meta" style="margin-top:12px;font-size:12px">${brgy(r)} · ${dateTime(r.createdAt)}</div></a>`)
@@ -74,31 +74,30 @@ export async function reviewView(root, { params }) {
       <section class="card"><div class="h15">${t('imageVerification')}</div>
         <ul class="check-list" id="image-checks">${IMAGE_CHECKS.map((k) => html`<li><label><input type="checkbox">${t(k)}</label></li>`)}</ul></section>
       <section class="card"><div class="h15">${t('userEligibility')}</div>
-        <ul class="check-list">${el.checks.map((c) => html`<li class="${c.ok ? '' : 'bad'}">${ic(c.ok ? 'check' : 'x', 16)}${c.label}</li>`)}</ul>
+        <ul class="check-list">${el.checks.map((c) => html`<li class="${c.ok ? '' : 'bad'}">${ic(c.ok ? 'check' : 'x', 16)}${t('elig_' + c.key, { n: c.n })}</li>`)}</ul>
         <div class="row between" style="margin-top:12px"><span class="meta" style="font-size:12px">${el.submitterName} · ${t('reportsN', { n: el.submitterReports })}</span>
           ${el.submitterId ? html`<a class="inline-link small" href="#/admin/block/${el.submitterId}?report=${r.id}">${el.submitterSuspended ? t('unblockUser') : t('blockUser')}</a>` : ''}</div>
       </section>
       ${el.eligible ? '' : html`<div class="mt">${notice(t('notEligible'))}</div>`}
+      ${el.hasPhoto ? '' : html`<div class="mt">${notice(t('photoRequired'))}</div>`}
       <div class="btn-stack mt">
         <button class="btn btn-primary" type="button" id="verify" disabled>${t('verifyReport')}</button>
-        ${r.photoUrl ? html`<button class="btn btn-quiet btn-sm" type="button" id="verify-nophoto" disabled>${t('verifyNoPhoto')}</button>` : ''}
         <a class="btn btn-danger" href="#/admin/reject/${r.id}">${t('rejectReport')}</a>
-      </div>`,
+      </div>
+      <p class="fine center" style="margin-top:12px">${t('verifyRule')}</p>`,
   });
-  // Verify unlocks once every image check is ticked and the account is eligible.
+  // Verify unlocks only with a photo, an eligible account and every image check ticked (QA: no Verified without evidence).
   const boxes = [...root.querySelectorAll('#image-checks input')];
-  const verify = [$('#verify', root), $('#verify-nophoto', root)].filter(Boolean);
-  const sync = () => verify.forEach((b) => { b.disabled = !el.eligible || !boxes.every((x) => x.checked); });
+  const verify = $('#verify', root);
+  boxes.forEach((b) => { b.disabled = !el.hasPhoto; });
+  const sync = () => { verify.disabled = !el.eligible || !el.hasPhoto || !boxes.every((x) => x.checked); };
   boxes.forEach((b) => b.addEventListener('change', sync));
-  // Removing the photo is the fix when the photo itself fails the privacy check, so it only needs the first three.
-  const noPhoto = $('#verify-nophoto', root);
-  if (noPhoto) boxes.forEach((b) => b.addEventListener('change', () => { noPhoto.disabled = !el.eligible || !boxes.slice(0, 3).every((x) => x.checked); }));
-  verify.forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+  verify.addEventListener('click', () => busy(verify, async () => {
     try {
-      await post(`/api/admin/reports/${r.id}/decision`, { decision: 'approve', removePhoto: b.id === 'verify-nophoto' });
+      await post(`/api/admin/reports/${r.id}/decision`, { decision: 'approve' });
       done(r.ownerId);
     } catch (err) { toastError(err); }
-  })));
+  }));
 }
 
 // ---------------------------------------------------------------- reject (56)
@@ -171,7 +170,7 @@ export async function userReportsView(root, { params }) {
         <div class="h15">#${r.code} · ${r.title}</div>
         <div class="meta-row" style="margin-top:8px">${statusChip(r)}</div>
         <div class="row-actions">
-          <a href="${r.status === 'PENDING' ? `#/admin/review/${r.id}` : `#/report/${r.id}`}">${t('review')}</a>
+          <a href="${r.status === 'PENDING' ? `#/admin/review/${r.id}` : `#/report/${r.id}?from=admin`}">${t('review')}</a>
           ${r.status === 'DELETED' ? '' : html`<a href="#/admin/edit/${r.id}">${t('edit')}</a><a class="danger" href="#/admin/delete/${r.id}">${t('delete')}</a>`}
         </div></section>`) : emptyState('file', t('noReportsYet'))}</div>`,
   });
@@ -192,7 +191,7 @@ export async function editView(root, { params }) {
     body: html`<form novalidate>
       <span data-msg hidden></span>
       ${field('title', t('reportTitle'), r.title, html`maxlength="${state.config.limits.title}"`)}
-      ${field('locationText', t('location'), r.locationText, html`maxlength="${state.config.limits.location}"`)}
+      ${placeFields({ label: t('location'), street: r.street, barangay: r.barangay || '' })}
       ${field('description', t('description'), r.description, html`maxlength="${state.config.limits.description}"`)}
       ${verified ? html`<span class="label">${t('reportStatusLabel')}</span>
         <div class="tabs" role="radiogroup" id="progress">${[['OPEN', 'pending'], ['IN_PROGRESS', 'inProgress'], ['RESOLVED', 'resolved']].map(([v, key]) => html`
@@ -214,7 +213,7 @@ export async function editView(root, { params }) {
   }));
   onSubmit($('form', root), async (f) => {
     await put(`/api/admin/reports/${r.id}`, {
-      title: f.title.value, locationText: f.locationText.value, description: f.description.value, reason: f.reason.value,
+      title: f.title.value, street: f.street.value, barangay: f.barangay.value, description: f.description.value, reason: f.reason.value,
       progress: verified ? progress : undefined,
       officialId: progress === 'RESOLVED' && f.officialId ? Number(f.officialId.value) : undefined,
     });

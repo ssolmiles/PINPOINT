@@ -14,9 +14,11 @@ import com.pinpoint.model.Report;
 import com.pinpoint.model.User;
 import com.pinpoint.service.AdminService;
 import com.pinpoint.service.AuthService;
+import com.pinpoint.service.Geocoder;
 import com.pinpoint.service.ImageStore;
 import com.pinpoint.service.InteractionService;
 import com.pinpoint.service.LeaderboardService;
+import com.pinpoint.service.Mailer;
 import com.pinpoint.service.NotificationService;
 import com.pinpoint.service.Places;
 import com.pinpoint.service.ReportService;
@@ -40,10 +42,13 @@ public class Api {
     private final NotificationService notifications;
     private final ImageStore images;
     private final Views views;
+    private final Mailer mailer;
+    private final Geocoder geocoder;
 
     public Api(Database db, AppConfig config, SessionStore sessions, AuthService auth, ReportService reports,
                InteractionService interactions, AdminService admin, LeaderboardService leaderboard,
-               NotificationService notifications, ImageStore images, Views views) {
+               NotificationService notifications, ImageStore images, Views views, Mailer mailer,
+               Geocoder geocoder) {
         this.db = db;
         this.config = config;
         this.sessions = sessions;
@@ -55,20 +60,24 @@ public class Api {
         this.notifications = notifications;
         this.images = images;
         this.views = views;
+        this.mailer = mailer;
+        this.geocoder = geocoder;
     }
 
     public void register(Router r) {
         // ---------------------------------------------------------------- app info
         r.get("/api/config", Access.PUBLIC, req -> {
             List<Object> cats = new ArrayList<>();
-            for (Category c : Category.values()) cats.add(Json.obj("value", c.name(), "label", c.label));
+            for (Category c : Category.values()) cats.add(Json.obj("value", c.name(), "label", c.label, "labelFil", c.labelFil));
             return Json.obj(
                     "areaName", config.areaName,
                     "map", Json.obj("lat", config.mapCenterLat, "lng", config.mapCenterLng, "zoom", config.mapDefaultZoom),
                     "longUnresolvedDays", config.longUnresolvedDays,
                     "serviceRadiusKm", config.serviceRadiusKm,
                     "barangays", Places.BARANGAYS,
+                    "geocode", geocoder.enabled(),
                     "categories", cats,
+                    "mailConfigured", mailer.configured(),
                     "limits", Json.obj("title", ReportService.TITLE_MAX, "descriptionMin", ReportService.DESCRIPTION_MIN,
                             "description", ReportService.DESCRIPTION_MAX, "location", ReportService.LOCATION_MAX,
                             "comment", InteractionService.COMMENT_MAX, "photoBytes", ImageStore.MAX_BYTES));
@@ -77,7 +86,8 @@ public class Api {
         // ---------------------------------------------------------------- A. access and account management
         // Registration does not sign in: the design sends new members back to Start to log in.
         r.post("/api/auth/register", Access.PUBLIC, req -> {
-            auth.register(req.bodyStr("email"), req.bodyStr("address"), req.bodyStr("password"));
+            auth.register(req.bodyStr("username"), req.bodyStr("email"), req.bodyStr("street"), req.bodyStr("barangay"),
+                    req.bodyStr("password"), req.bodyStr("language"));
             return null;
         });
         r.post("/api/auth/login", Access.PUBLIC, req -> {
@@ -110,6 +120,14 @@ public class Api {
             List<Object> pins = new ArrayList<>();
             for (Report rep : reports.publicReports()) pins.add(views.pin(rep));
             return Json.obj("pins", pins);
+        });
+
+        // Drop Pin auto-fill: street and barangay for the point placed on the map.
+        r.get("/api/geocode/reverse", Access.USER, req -> {
+            Double lat = parseCoord(req.query.get("lat"));
+            Double lng = parseCoord(req.query.get("lng"));
+            Validator.coordinates(lat, lng);
+            return geocoder.reverse(lat, lng);
         });
 
         // ---------------------------------------------------------------- C/I. reports
@@ -168,7 +186,7 @@ public class Api {
         // ---------------------------------------------------------------- G. account dashboard
         r.get("/api/account/inbox", Access.USER, req -> {
             List<Object> items = new ArrayList<>();
-            notifications.inbox(req.user).forEach(n -> items.add(views.notification(n)));
+            notifications.inbox(req.user).forEach(n -> items.add(views.notification(n, req.user)));
             return Json.obj("items", items, "unread", notifications.unreadCount(req.user));
         });
         r.post("/api/account/inbox/read-all", Access.USER, req -> {
@@ -200,13 +218,12 @@ public class Api {
             long id = req.pathLong("id");
             List<Report> list = admin.reportsBy(id);
             User u = db.userById(id).orElseThrow();
-            return Json.obj("user", Json.obj("id", u.id, "name", u.fullName(), "address", u.address,
+            return Json.obj("user", Json.obj("id", u.id, "name", u.publicName(), "address", u.address,
                     "barangay", Places.barangayOf(u.address), "suspended", u.suspended, "isAdmin", u.isAdmin()),
                     "reports", views.reports(list, req.user));
         });
         r.post("/api/admin/reports/{id}/decision", Access.ADMIN, req -> {
-            Report rep = admin.decide(req.user, req.pathLong("id"), req.bodyStr("decision"), req.bodyStr("reason"), req.bodyStr("note"),
-                    Json.bool(req.body(), "removePhoto", false));
+            Report rep = admin.decide(req.user, req.pathLong("id"), req.bodyStr("decision"), req.bodyStr("reason"), req.bodyStr("note"));
             return Json.obj("report", views.report(rep, req.user, true));
         });
         r.post("/api/admin/reports/{id}/progress", Access.ADMIN, req -> {
@@ -264,11 +281,15 @@ public class Api {
             }
             u.theme = theme;
         }
-        if (body.containsKey("address")) {
-            String a = Validator.required(Validator.cleanText(Json.str(body, "address")), "address");
-            u.address = Validator.maxLength(a, 160, "address", "Address");
-        }
         db.save();
     }
 
+
+    private static Double parseCoord(String value) {
+        try {
+            return value == null ? null : Double.valueOf(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
 }

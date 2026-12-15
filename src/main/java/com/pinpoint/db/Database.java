@@ -76,6 +76,11 @@ public class Database {
         return users.stream().filter(u -> u.email.equals(e)).findFirst();
     }
 
+    public Optional<User> userByUsername(String username) {
+        if (username == null) return Optional.empty();
+        return users.stream().filter(u -> u.username != null && u.username.equalsIgnoreCase(username.trim())).findFirst();
+    }
+
     public Optional<Report> reportById(long id) {
         return reports.stream().filter(r -> r.id == id).findFirst();
     }

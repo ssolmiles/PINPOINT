@@ -24,7 +24,6 @@ public final class Json {
         return sb.toString();
     }
 
-    @SuppressWarnings("unchecked")
     private static void writeValue(StringBuilder sb, Object v) {
         if (v == null) {
             sb.append("null");

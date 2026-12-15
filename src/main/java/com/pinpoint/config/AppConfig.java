@@ -22,6 +22,8 @@ public final class AppConfig {
     public final int longUnresolvedDays;
     public final double serviceRadiusKm;
     public final int maxReportsPerDay;
+    /** Every setting as read, for parts that own their own keys (the mailer's mail.* settings). */
+    public final Properties properties;
 
     private AppConfig(Properties p, Path root) {
         port = Integer.parseInt(p.getProperty("server.port", "8080"));
@@ -38,6 +40,7 @@ public final class AppConfig {
         longUnresolvedDays = Integer.parseInt(p.getProperty("aging.long.unresolved.days", "7"));
         serviceRadiusKm = Double.parseDouble(p.getProperty("service.radius.km", "6"));
         maxReportsPerDay = Integer.parseInt(p.getProperty("reports.max.per.day", "10"));
+        properties = p;
     }
 
     public static AppConfig load(Path root) {

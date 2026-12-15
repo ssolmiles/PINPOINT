@@ -2,6 +2,7 @@
 import { html, render, ic, chip, confirmDialog, infoDialog } from '../core.js';
 import { t } from '../i18n.js';
 import { go, brandbar, mapPreview, langToggle, wireLang } from './shared.js';
+import { LOGO } from '../icons.js';
 
 const HAZARD_MARKERS = [['red', 70, 46], ['amber', 226, 30], ['green', 170, 76]];
 
@@ -28,8 +29,8 @@ const slideCards = {
   1: () => html`<div class="intro-card">
       ${mapPreview({ markers: HAZARD_MARKERS, area: t('areaLabel') })}
       <p class="eyebrow" style="margin-top:22px">${t('commonHazards')}</p>
-      <div class="chips" style="margin-top:10px">${['Lubak', 'Baha', 'Sirang poste', 'Nakaharang na basura', 'Open manhole', 'Sirang sidewalk']
-        .map((h) => html`<span class="chip plain">${h}</span>`)}</div></div>`,
+      <div class="chips" style="margin-top:10px">${['ROAD', 'DRAINAGE', 'STREETLIGHT', 'OBSTRUCTION', 'MANHOLE', 'SIDEWALK']
+        .map((c) => html`<span class="chip plain">${t('cat_' + c)}</span>`)}</div></div>`,
   2: () => html`<div class="intro-card">
       ${mapPreview({ cls: 'tall', inner: html`<span class="drop-target"><span>${ic('pin', 28)}</span></span>` })}
       <div class="place-row">${ic('pin', 24, 'style="color:var(--accent)"')}<div><strong>PACITA AVE</strong><span>Brgy. Landayan · San Pedro, Laguna</span></div></div></div>`,
@@ -122,12 +123,19 @@ export function startView(root, { query }) {
     wireAgreement(root);
     root.querySelector('#exit').addEventListener('click', async () => {
       const yes = await confirmDialog({ title: t('exitTitle'), body: t('exitBody'), confirm: t('exit'), cancel: t('stay') });
-      if (yes) {
-        localStorage.removeItem('pp-intro');
-        go('#/intro/1');
-      }
+      if (yes) go('#/bye');
     });
   };
   draw();
 }
 
+
+/** Exit ends here (QA): a web page cannot close the tab the user opened, so it says the tab is safe to close. */
+export function byeView(root) {
+  render(root, html`<main class="page no-nav gradient fill center-page">
+    <div class="success logo-ring"><img src="${LOGO}" alt=""></div>
+    <h1 class="title center" style="margin-top:20px">${t('byeTitle')}</h1>
+    <p class="lead center">${t('byeLead')}</p>
+    <a class="btn btn-secondary" style="margin-top:32px" href="#/start">${t('byeBack')}</a>
+  </main>`);
+}

@@ -47,7 +47,7 @@ export async function leaderboardView(root, { query }) {
         <span><span class="h15" style="display:block">${r.name}</span>
           <span class="badge">${ic('star', 12)}${r.badge === 'Community leader' ? t('communityLeader') : t('communityResponder')}</span>
           <span class="done">${ic('check', 14)}${t('resolvedN', { n: r.resolutions })}</span>
-          ${r.description ? html`<span class="desc meta" style="display:block">${r.description}</span>` : ''}</span></a>`)}</div>
+          ${r.description ? html`<span class="desc meta" style="display:block">${(getLang() === 'fil' && r.descriptionFil) || r.description}</span>` : ''}</span></a>`)}</div>
       ${more.length ? html`<h2 class="section-title">${t('moreResponders')}</h2>
         <div class="list">${more.map((r) => html`<a class="card rank-row" href="#/official/${r.officialId}?period=${period}">
           <span class="rank">${pad(r.rank)}</span><span class="h15 grow ellipsis">${r.name}</span><span class="done">${t('resolvedN', { n: r.resolutions })}</span></a>`)}</div>` : ''}`
@@ -76,7 +76,7 @@ export async function officialView(root, { params, query }) {
       <button class="tab" type="button" data-href="${base}resolved" aria-pressed="${tab === 'resolved'}">${t('resolved')}</button>
       <button class="tab" type="button" data-href="${base}pending" aria-pressed="${tab === 'pending'}">${t('pending')}</button>
     </div>
-    <div class="list">${list.length ? list.map((r) => html`<a class="card" style="display:block;color:inherit" href="#/report/${r.id}">
+    <div class="list">${list.length ? list.map((r) => html`<a class="card" style="display:block;color:inherit" href="#/report/${r.id}?from=official">
       <div class="h15">${r.title}</div><div class="meta" style="margin-top:8px;font-size:12px">#${r.code} · ${r.barangay ? 'Brgy. ' + r.barangay : r.locationText}</div>
       <div class="meta-row">${tab === 'pending' ? chip('pending', t('pending')) : levelChip(r)}</div></a>`)
       : emptyState(tab === 'pending' ? 'clock' : 'check', t(tab === 'pending' ? 'noPendingTagged' : 'noResolvedPeriod'))}</div>
