@@ -1,7 +1,7 @@
 // Verified Reports feed (design 32) with the comment sheet (33), and Search (44–48).
 import { html, render, ic, get, del, $, toastError, showFormError, onSubmit, notice } from '../core.js';
 import { t } from '../i18n.js';
-import { go, subbar, pageHead, wireBack, bottomNav, reportCard, emptyState, reactionCount } from './shared.js';
+import { go, replaceRoute, subbar, pageHead, wireBack, bottomNav, reportCard, emptyState, reactionCount } from './shared.js';
 import { toggleReaction, commentsSheet } from './report.js';
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
@@ -92,7 +92,7 @@ export async function searchView(root, { query }) {
       form.querySelector('[data-field="q"]').classList.add('has-error');
       return;
     }
-    go('#/search?q=' + encodeURIComponent(value));
+    replaceRoute('#/search?q=' + encodeURIComponent(value));
   });
 
   if (!q) { guidance(); $('#q', root).focus(); return; }

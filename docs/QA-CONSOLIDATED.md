@@ -52,3 +52,19 @@ Found and fixed while testing:
 - JS and CSS were cached for 5 minutes, so an update could mix old and new code; they are now revalidated on every load (ETag, 304 when unchanged).
 
 Not tested: real email delivery (needs SMTP credentials in `config/pinpoint.properties`), and the admin screen for an old report that has no photo (new reports always have one).
+
+
+## Additional QA comments (16 December 2026)
+
+The following changes were applied after the consolidated review above:
+
+- Passwords still follow the existing 8–12 character limit, and now also require at least one number and one special character. The registration/reset field shows the strengthened rule.
+- Password reset rejects the current password and the five most recently replaced passwords. Only salted password hashes are retained; plaintext passwords are never stored. Existing accounts migrate automatically when their password is first reset.
+- Hazard categories now include Fire, Biological, Electrical, Road Signage (blocked/damaged/faded), Traffic Signal (not working), and Vehicle/Road Safety, in addition to the existing choices and Other.
+- Repeated searches made from the Search screen replace the current search URL/history entry, so Back does not step through every successive query.
+
+### Still requiring a proper product/security decision
+
+- **Proof of residence / valid ID verification is not implemented.** The current registration flow has no private identity-document upload, secure retention/deletion policy, or moderator verification queue. Adding an ID upload without those controls would create unnecessary exposure of sensitive personal data. This needs an agreed verification policy and secure workflow before implementation.
+- **Intro/exit flow:** existing routing already sends first-time visitors through the intro, remembers completion in browser local storage, and keeps protected map/report routes behind login. A refresh after onboarding intentionally returns a visitor to Start rather than replaying the intro. If the desired behavior is to replay the intro on every browser refresh, that is a different product decision.
+- Real SMTP delivery remains dependent on credentials in `config/pinpoint.properties`; recovery codes are not displayed in the user interface.

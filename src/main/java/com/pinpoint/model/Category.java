@@ -11,6 +11,12 @@ public enum Category {
     OBSTRUCTION("Garbage", "Basura"),
     MANHOLE("Open manhole", "Bukas na manhole"),
     SIDEWALK("Broken sidewalk", "Sirang bangketa"),
+    FIRE("Fire hazard", "Panganib sa sunog"),
+    BIOLOGICAL("Biological hazard", "Panganib biyolohikal"),
+    ELECTRICAL("Electrical hazard", "Panganib sa kuryente"),
+    ROAD_SIGNAGE("Road sign blocked, damaged or faded", "Natakpan, sira o kupas na karatula"),
+    TRAFFIC_SIGNAL("Traffic light not working", "Hindi gumaganang traffic light"),
+    VEHICLE_SAFETY("Vehicle / road safety issue", "Panganib sa sasakyan o kalsada"),
     OTHER("Other hazard", "Ibang panganib");
 
     public final String label;

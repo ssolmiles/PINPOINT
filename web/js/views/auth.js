@@ -31,7 +31,7 @@ function wirePassword(root) {
   const input = $('#password', root);
   const draw = () => {
     const n = input.value.length;
-    const ok = n >= 8 && n <= 12;
+    const ok = n >= 8 && n <= 12 && /\d/.test(input.value) && /[^A-Za-z0-9]/.test(input.value);
     rule.classList.toggle('ok', ok);
     render(rule, html`${ic(ok ? 'check' : 'info', 14)}<span>${t('passwordCount', { n })}</span>`);
   };

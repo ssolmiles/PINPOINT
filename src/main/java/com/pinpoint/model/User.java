@@ -20,6 +20,8 @@ public class User {
     public long createdAt;
     public boolean suspended;
     public List<String> recentSearches = new ArrayList<>();
+    /** Previous password hashes (salt:hash), newest first; never stores plaintext. */
+    public List<String> previousPasswords = new ArrayList<>();
 
     public boolean isAdmin() { return role == Role.ADMIN; }
 
@@ -48,7 +50,7 @@ public class User {
                 "passwordHash", passwordHash, "passwordSalt", passwordSalt,
                 "role", role, "language", language, "theme", theme,
                 "createdAt", createdAt, "suspended", suspended,
-                "recentSearches", recentSearches);
+                "recentSearches", recentSearches, "previousPasswords", previousPasswords);
     }
 
     public static User fromMap(Map<String, Object> m) {
@@ -65,6 +67,7 @@ public class User {
         u.createdAt = Json.lng(m, "createdAt", 0);
         u.suspended = Json.bool(m, "suspended", false);
         u.recentSearches = Json.strList(m, "recentSearches");
+        u.previousPasswords = Json.strList(m, "previousPasswords");
         return u;
     }
 }

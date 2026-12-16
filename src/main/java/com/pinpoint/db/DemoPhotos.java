@@ -46,7 +46,7 @@ final class DemoPhotos {
             case OBSTRUCTION -> garbage(g, rnd);
             case MANHOLE -> manhole(g);
             case SIDEWALK -> sidewalk(g, rnd);
-            case OTHER -> road(g, rnd, false);
+            case FIRE, BIOLOGICAL, ELECTRICAL, ROAD_SIGNAGE, TRAFFIC_SIGNAL, VEHICLE_SAFETY, OTHER -> road(g, rnd, false);
         }
         caption(g);
         g.dispose();

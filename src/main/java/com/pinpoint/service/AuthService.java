@@ -139,10 +139,20 @@ public class AuthService {
     public void resetPassword(String email, String code, String newPassword) {
         String clean = Validator.email(email);
         Validator.password(newPassword, "password");
-        checkCode(clean, code, true);
+        checkCode(clean, code, false);
         User user = db.userByEmail(clean).orElseThrow(() -> invalidCode());
+        if (PasswordHasher.matches(newPassword, user.passwordSalt, user.passwordHash)
+                || user.previousPasswords.stream().anyMatch(entry -> {
+                    int split = entry.indexOf(':');
+                    return split > 0 && PasswordHasher.matches(newPassword, entry.substring(0, split), entry.substring(split + 1));
+                })) {
+            throw ApiException.badRequest("PASSWORD_REUSED", "Choose a password you have not used before.", "password");
+        }
+        user.previousPasswords.add(0, user.passwordSalt + ":" + user.passwordHash);
+        if (user.previousPasswords.size() > 5) user.previousPasswords = new java.util.ArrayList<>(user.previousPasswords.subList(0, 5));
         user.passwordSalt = PasswordHasher.newSalt();
         user.passwordHash = PasswordHasher.hash(newPassword, user.passwordSalt);
+        resetCodes.remove(clean);
         failedLogins.remove(clean);
         sessions.destroyAllFor(user.id);
         db.save();

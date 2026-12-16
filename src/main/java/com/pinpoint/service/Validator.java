@@ -79,6 +79,12 @@ public final class Validator {
         if (value.length() < 8 || value.length() > 12) {
             throw ApiException.badRequest("PASSWORD_LENGTH", "Use 8–12 characters.", field);
         }
+        if (!value.matches(".*\\d.*")) {
+            throw ApiException.badRequest("PASSWORD_NUMBER", "Include at least one number.", field);
+        }
+        if (!value.matches(".*[^A-Za-z0-9].*")) {
+            throw ApiException.badRequest("PASSWORD_SPECIAL", "Include at least one special character (for example !, @ or #).", field);
+        }
         return value;
     }
 

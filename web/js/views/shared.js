@@ -10,6 +10,12 @@ export function go(hash) {
   else location.hash = hash;
 }
 
+/** Replace the current search state instead of stacking every query in browser history. */
+export function replaceRoute(hash) {
+  history.replaceState(null, '', location.pathname + location.search + hash);
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
 /** Onboarding/start header: round logo + PINPOINT wordmark. */
 export const brandbar = (right = '') => html`<div class="row between">
   <div class="brandbar"><img class="logo" src="${LOGO}" alt="" width="37" height="37"><span class="name">PINPOINT</span></div>${right}</div>`;
