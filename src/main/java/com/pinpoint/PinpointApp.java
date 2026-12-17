@@ -3,6 +3,7 @@ package com.pinpoint;
 import com.pinpoint.api.Api;
 import com.pinpoint.api.Views;
 import com.pinpoint.config.AppConfig;
+import com.pinpoint.service.Barangays;
 import com.pinpoint.db.Database;
 import com.pinpoint.db.DemoSeeder;
 import com.pinpoint.db.OfficialDirectory;
@@ -41,7 +42,7 @@ public final class PinpointApp {
         Path root = Path.of(args.length > 0 ? args[0] : ".").toAbsolutePath().normalize();
         AppConfig config = AppConfig.load(root);
 
-        Database db = new Database(config.dataDir);
+        Database db = Database.open(config);
         SessionStore sessions = new SessionStore();
         Mailer mailer = new Mailer(config.dataDir, config.properties);
         ProfanityFilter profanity = new ProfanityFilter(config.profanityFile);
@@ -52,12 +53,15 @@ public final class PinpointApp {
         ReportService reports = new ReportService(db, config, profanity, images, notifications);
         InteractionService interactions = new InteractionService(db, profanity, notifications);
         AdminService admin = new AdminService(db, notifications, profanity);
-        LeaderboardService leaderboard = new LeaderboardService(db);
+        LeaderboardService leaderboard = new LeaderboardService(db, config.longUnresolvedDays);
         OfficialService officials = new OfficialService(db, notifications, profanity, images);
         Views views = new Views(db, config, interactions);
         Geocoder geocoder = new Geocoder(config.properties);
 
+        // Barangay outlines (OpenStreetMap) for Drop Pin auto-fill and the pin / barangay checks.
+        Barangays.load(config.webDir.resolve("assets/san-pedro-barangays.json"));
         DemoSeeder.seed(db, auth, config, images);
+        DemoSeeder.placeSamplesInBarangays(db);
         OfficialDirectory.ensure(db, auth, config);   // the 27 barangay captains and city offices, with accounts
 
         Router router = new Router(db, sessions, new StaticFileHandler(config.webDir));

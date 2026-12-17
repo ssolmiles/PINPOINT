@@ -37,6 +37,10 @@ public class ApiException extends RuntimeException {
         return this;
     }
 
+    public static ApiException conflict(String code, String message) {
+        return new ApiException(409, code, message);
+    }
+
     public static ApiException forbidden(String message) {
         return new ApiException(403, "FORBIDDEN", message);
     }

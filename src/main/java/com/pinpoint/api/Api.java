@@ -101,6 +101,10 @@ public class Api {
             return Json.obj("user", views.me(u, notifications.unreadCount(u)));
         });
         r.post("/api/auth/logout", Access.PUBLIC, req -> {
+            if (req.user != null) {
+                db.log(req.user, "SIGNED_OUT", null, null, null);
+                db.save();
+            }
             sessions.destroy(req.sessionToken);
             req.exchange.getResponseHeaders().add("Set-Cookie", SessionStore.clearCookieHeader());
             return null;
@@ -186,7 +190,8 @@ public class Api {
         });
 
         // ---------------------------------------------------------------- F. leaderboard
-        r.get("/api/leaderboard", Access.USER, req -> leaderboard.top(req.query.get("period"), req.user.isAdmin()));
+        r.get("/api/leaderboard", Access.USER, req -> leaderboard.top(req.query.get("board"), req.query.get("period"),
+                req.query.get("from"), req.query.get("to"), req.user.isAdmin()));
 
         // ---------------------------------------------------------------- G. account dashboard
         r.get("/api/account/inbox", Access.USER, req -> {
@@ -213,7 +218,8 @@ public class Api {
         r.get("/api/admin/reports", Access.ADMIN, req ->
                 Json.obj("reports", views.reports(admin.reports(req.query.get("status"), req.query.get("q")), req.user)));
         r.get("/api/admin/users", Access.ADMIN, req -> Json.obj("users", admin.users(req.query.get("q"), req.query.get("kind"))));
-        r.get("/api/admin/activity", Access.ADMIN, req -> Json.obj("items", admin.activity(150)));
+        r.get("/api/admin/activity", Access.ADMIN, req -> admin.activity(req.query.get("role"),
+                optLong(req.query.get("report")), optLong(req.query.get("user")), 300));
         r.get("/api/admin/reports/{id}", Access.ADMIN, req -> {
             Report rep = reports.getVisible(req.user, req.pathLong("id"));
             List<Object> similar = new ArrayList<>();
@@ -224,8 +230,6 @@ public class Api {
             return Json.obj("report", views.report(rep, req.user, true), "eligibility", admin.eligibility(rep),
                     "similar", similar);
         });
-        r.put("/api/admin/reports/{id}", Access.ADMIN, req ->
-                Json.obj("report", views.report(admin.edit(req.user, req.pathLong("id"), req.body()), req.user, true)));
         r.post("/api/admin/reports/{id}/delete", Access.ADMIN, req ->
                 Json.obj("report", views.report(admin.remove(req.user, req.pathLong("id"), req.bodyStr("reason")), req.user, true)));
         r.get("/api/admin/users/{id}/reports", Access.ADMIN, req -> {
@@ -283,7 +287,8 @@ public class Api {
             return Json.obj("officials", list);
         });
         r.get("/api/officials/{id}", Access.USER, req ->
-                views.official(leaderboard.official(req.pathLong("id"), req.query.get("period")), req.user));
+                views.official(leaderboard.official(req.pathLong("id"), req.query.get("period"),
+                        req.query.get("from"), req.query.get("to")), req.user));
         r.post("/api/admin/officials", Access.ADMIN, req ->
                 Json.obj("official", admin.addOfficial(req.user, req.bodyStr("name"), req.bodyStr("position"),
                         req.bodyStr("description")).toMap()));
@@ -302,6 +307,15 @@ public class Api {
             if (bytes == null) throw ApiException.notFound("Not found.");
             return new RawResponse(200, ImageStore.contentType(file), bytes, "private, max-age=3600");
         });
+    }
+
+    private static Long optLong(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException e) {
+            throw ApiException.badRequest("INVALID_ID", "Not a valid id.", null);
+        }
     }
 
     private void startSession(Request req, User u) {

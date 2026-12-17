@@ -101,6 +101,10 @@ public class OfficialService {
         r.updatedAt = now;
         r.updates.add(new ReportUpdate(now, "PROGRESS", "Work started by " + o.name + "." + (note == null ? "" : " Note: " + note)));
         notifications.notify(r.ownerId, u.id, NotificationType.PROGRESS, r.id, true, "workStarted", "official", o.name, "code", r.code);
+        for (User admin : db.admins()) {
+            notifications.notify(admin.id, u.id, NotificationType.PROGRESS, r.id, false, "workStartedAdmin", "official", o.name, "code", r.code);
+        }
+        db.log(u, "WORK_STARTED", r.id, r.ownerId, note);
         db.save();
         return r;
     }
@@ -133,6 +137,7 @@ public class OfficialService {
             notifications.notify(admin.id, u.id, NotificationType.PROOF, r.id, false, "proofSubmitted",
                     "official", o.name, "code", r.code);
         }
+        db.log(u, "PROOF_SENT", r.id, r.ownerId, note);
         db.save();
         return r;
     }

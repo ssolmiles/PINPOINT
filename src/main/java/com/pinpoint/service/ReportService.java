@@ -85,7 +85,10 @@ public class ReportService {
         Double lat = Json.dblOrNull(body, "lat");
         Double lng = Json.dblOrNull(body, "lng");
         Validator.coordinates(lat, lng);
+        Barangays.get().check(lat, lng, null);          // the pin is in San Pedro (QA, Josh: accurate pinning)
         String location = location(body);
+        // …and the barangay chosen is the one the pin is in, or a neighbour across a border it is close to.
+        Barangays.get().check(lat, lng, Places.requireBarangay(Json.str(body, "barangay")));
         String description = Validator.cleanText(Json.str(body, "description"));
         Validator.meaningful(Validator.required(description, "description"), "description");
         Validator.minLength(description, DESCRIPTION_MIN, "description", "Description");
@@ -162,6 +165,12 @@ public class ReportService {
         r.updatedAt = now;
         r.updates.add(new ReportUpdate(now, "SUBMITTED", "Report submitted and waiting for review."));
         db.reports.add(r);
+        db.log(user, "REPORT_SUBMITTED", r.id, null, r.title);
+        // The admin sees new reports in the Pending queue straight away.
+        for (User admin : db.admins()) {
+            notifications.notify(admin.id, user.id, NotificationType.EDITED, r.id, false,
+                    "newReport", "user", user.publicName(), "code", r.code, "title", r.title);
+        }
         db.save();
         return r;
     }
@@ -169,15 +178,26 @@ public class ReportService {
     /** Edits are re-validated and send the report back to "pending" for re-verification. */
     public Report update(User user, long id, Map<String, Object> body) {
         Report r = db.reportById(id).orElseThrow(() -> ApiException.notFound("That report could not be found."));
-        if (!canManage(user, r)) throw ApiException.forbidden("Only the person who reported this, or an admin, can edit it.");
+        // QA (Josh): only the reporter edits a report; admins can verify, reject or delete it but not change it.
+        if (user == null || user.id != r.ownerId) throw ApiException.forbidden("Only the person who reported this can edit it.");
         if (r.status == ReportStatus.DELETED) throw ApiException.badRequest("DELETED", "This report was deleted.", null);
-        if (!user.isAdmin()) checkEligibleToSubmit(user);
+        if (r.progress == Progress.IN_PROGRESS || r.progress == Progress.RESOLVED) {
+            throw ApiException.conflict("EDIT_LOCKED", r.progress == Progress.RESOLVED
+                    ? "This report is resolved, so it can no longer be edited. Add a comment instead."
+                    : "An official is already working on this report, so it can no longer be edited. Add a comment instead.");
+        }
+        checkEligibleToSubmit(user);
+        // Once a report has been verified, the officials on it (tagged or assigned) stay as they are.
+        boolean keepOfficials = r.status == ReportStatus.VERIFIED || r.progress != Progress.OPEN
+                || r.updates.stream().anyMatch(u -> "VERIFIED".equals(u.kind));
+        List<Long> officials = new ArrayList<>(r.taggedOfficialIds);
         Fields f = validate(user, body);
         String photo = Json.str(body, "photo");
         String newPhoto = (photo != null && !photo.isBlank()) ? images.saveDataUrl(photo) : null;
 
         long now = System.currentTimeMillis();
         apply(r, f);
+        if (keepOfficials) r.taggedOfficialIds = officials;
         if (newPhoto != null) {
             images.delete(r.photoFile);
             r.photoFile = newPhoto;
@@ -188,10 +208,16 @@ public class ReportService {
         r.rejectReason = null;
         r.updatedAt = now;
         r.updates.add(new ReportUpdate(now, "EDITED", "Report edited and sent back for review."));
-        if (user.id != r.ownerId) {
-            notifications.notify(r.ownerId, user.id, NotificationType.EDITED, r.id, false,
-                    "editedForReview", "code", r.code);
+        // The admin re-checks it, and any official it is tagged to sees the change.
+        for (User admin : db.admins()) {
+            notifications.notify(admin.id, user.id, NotificationType.EDITED, r.id, false,
+                    "reportEdited", "user", user.publicName(), "code", r.code, "title", r.title);
         }
+        for (User o : db.accountsOf(r.taggedOfficialIds)) {
+            notifications.notify(o.id, user.id, NotificationType.EDITED, r.id, false,
+                    "reportEdited", "user", user.publicName(), "code", r.code, "title", r.title);
+        }
+        db.log(user, "REPORT_EDITED", r.id, null, r.title);
         db.save();
         return r;
     }
@@ -210,6 +236,13 @@ public class ReportService {
         boolean own = user.id == r.ownerId;
         notifications.notify(r.ownerId, user.id, NotificationType.DELETED, r.id, true,
                 own ? "deletedByYou" : "deletedByModerator", "code", r.code, "title", r.title, "reason", "—");
+        if (own) {
+            for (User o : db.accountsOf(r.taggedOfficialIds)) {
+                notifications.notify(o.id, user.id, NotificationType.DELETED, r.id, false,
+                        "deletedByOwner", "user", user.publicName(), "code", r.code, "title", r.title);
+            }
+        }
+        db.log(user, own ? "REPORT_DELETED" : "DELETED", r.id, own ? null : r.ownerId, r.title);
         db.save();
         return r;
     }

@@ -40,6 +40,7 @@ export function createMap(container, opts = {}) {
   let pins = [];
   let selectedId = null;
   let picker = null;
+  let outline = [];   // rings of [lng, lat] points
   let width = 0;
   let height = 0;
   let tilesFailed = 0;
@@ -50,10 +51,18 @@ export function createMap(container, opts = {}) {
   container.tabIndex = 0;
   container.setAttribute('role', 'application');
   container.setAttribute('aria-label', opts.label || t('navMap'));
-  container.innerHTML = `<div class="pp-tiles"></div><div class="pp-markers"></div>
+  container.innerHTML = `<div class="pp-tiles"></div><svg class="pp-outline" aria-hidden="true"></svg><div class="pp-markers"></div>
     <div class="pp-attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>`;
   const tilesEl = container.querySelector('.pp-tiles');
   const markersEl = container.querySelector('.pp-markers');
+  const outlineEl = container.querySelector('.pp-outline');
+
+  function renderOutline(tl = topLeft()) {
+    if (!outline.length) { outlineEl.innerHTML = ''; return; }
+    const d = outline.map((ring) => 'M' + ring.map(([lng, lat]) => { const s = toScreen(lat, lng, tl); return s.x + ' ' + s.y; }).join('L') + 'Z').join('');
+    outlineEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    outlineEl.innerHTML = `<path d="${d}" fill-rule="evenodd"/>`;
+  }
 
   const topLeft = () => {
     const c = project(center.lat, center.lng, zoom);
@@ -128,6 +137,7 @@ export function createMap(container, opts = {}) {
     if (!width || !height) return;
     const tl = topLeft();
     renderTiles(tl);
+    renderOutline(tl);
     renderMarkers(tl);
     opts.onMove?.({ ...center });
   }
@@ -250,6 +260,8 @@ export function createMap(container, opts = {}) {
       redraw();
     },
     setPicker(p) { picker = p; renderMarkers(); },
+    /** Draw a barangay outline (rings of [lng, lat]); an empty list clears it. */
+    setOutline(rings) { outline = rings || []; renderOutline(); },
     destroy() { ro.disconnect(); },
   };
 }

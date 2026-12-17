@@ -16,9 +16,11 @@ import com.pinpoint.model.ReportUpdate;
 import com.pinpoint.model.Role;
 import com.pinpoint.model.User;
 import com.pinpoint.service.AuthService;
+import com.pinpoint.service.Barangays;
 import com.pinpoint.service.Hazard;
 import com.pinpoint.service.ImageStore;
 import com.pinpoint.service.Messages;
+import com.pinpoint.service.Places;
 
 import java.util.List;
 
@@ -228,8 +230,9 @@ public final class DemoSeeder {
         r.title = title;
         r.locationText = location;
         r.description = description;
-        r.lat = lat + dLat;
-        r.lng = lng + dLng;
+        double[] at = inBarangay(Places.barangayOf(location), dLat, dLng, r.id);
+        r.lat = at == null ? lat + dLat : at[0];
+        r.lng = at == null ? lng + dLng : at[1];
         r.createdAt = now - age;
         r.updatedAt = r.createdAt;
         r.status = ReportStatus.VERIFIED;
@@ -242,6 +245,46 @@ public final class DemoSeeder {
         r.updates.add(new ReportUpdate(r.verifiedAt, "VERIFIED", "Verified and published on the public map."));
         db.reports.add(r);
         return r;
+    }
+
+    /**
+     * A spot inside the barangay for a sample pin: a small offset (up to about 450 m) from a point well inside its
+     * outline, kept only if it is still inside. Null when the outlines are not loaded.
+     */
+    static double[] inBarangay(String barangay, double dLat, double dLng, long salt) {
+        Barangays places = Barangays.get();
+        if (barangay == null || !places.loaded()) return null;
+        double[] c = places.center(barangay).orElse(null);
+        if (c == null) return null;
+        for (double scale : new double[] {0.6, 0.35, 0.15}) {
+            double la = c[0] + dLat * scale + ((salt * 37) % 7 - 3) * 0.00003;
+            double ln = c[1] + dLng * scale + ((salt * 53) % 7 - 3) * 0.00003;
+            if (places.isIn(barangay, la, ln)) return new double[] {la, ln};
+        }
+        return c;
+    }
+
+    /**
+     * Sample reports seeded before the barangay outlines were added sat around the map centre, not in their
+     * barangay. Moves each sample pin that is outside the barangay in its address (resident reports are never moved).
+     */
+    public static void placeSamplesInBarangays(Database db) {
+        if (!Barangays.get().loaded()) return;
+        int moved = 0;
+        for (Report r : db.reports) {
+            if (!r.sample) continue;
+            String b = Places.barangayOf(r.locationText);
+            if (b == null || Barangays.get().isIn(b, r.lat, r.lng)) continue;
+            double[] at = inBarangay(b, (r.id % 5 - 2) * 0.002, (r.id % 3 - 1) * 0.002, r.id);
+            if (at == null) continue;
+            r.lat = at[0];
+            r.lng = at[1];
+            moved++;
+        }
+        if (moved > 0) {
+            db.save();
+            System.out.println("[seed] Moved " + moved + " sample pins into their barangays.");
+        }
     }
 
     /** A sample report resolved {@code resolvedAgo} ago and credited to {@code by}. */

@@ -55,10 +55,9 @@ public class AuthService {
             throw ApiException.badRequest("ACCOUNT_EXISTS", "Account already exists", "email");
         }
         User u = createUser(name, cleanEmail, Places.compose(cleanStreet, brgy) + ", San Pedro, Laguna", password, Role.USER);
-        if ("fil".equals(language)) {
-            u.language = "fil";
-            db.save();
-        }
+        if ("fil".equals(language)) u.language = "fil";
+        db.log(u, "REGISTERED", null, u.id, "Brgy. " + brgy);
+        db.save();
         return u;
     }
 
@@ -102,6 +101,8 @@ public class AuthService {
             throw ApiException.badRequest("WRONG_PASSWORD", "Please enter your correct password", "password");
         }
         failedLogins.remove(key);
+        db.log(user, "SIGNED_IN", null, null, null);
+        db.save();
         return user;
     }
 
@@ -155,6 +156,7 @@ public class AuthService {
         resetCodes.remove(clean);
         failedLogins.remove(clean);
         sessions.destroyAllFor(user.id);
+        db.log(user, "PASSWORD_RESET", null, null, null);
         db.save();
     }
 

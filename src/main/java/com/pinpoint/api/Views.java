@@ -120,7 +120,13 @@ public class Views {
                 : db.officialById(r.resolvedByOfficialId).map(Official::toMap).orElse(null));
         m.put("sample", r.sample);
         m.put("isOwner", viewer != null && viewer.id == r.ownerId);
-        m.put("canEdit", manage && r.status != ReportStatus.DELETED);
+        // Only the reporter edits a report (QA, Josh: the admin must not edit it); the admin may still delete it.
+        m.put("canEdit", viewer != null && viewer.id == r.ownerId && r.status != ReportStatus.DELETED
+                && r.progress != Progress.IN_PROGRESS && r.progress != Progress.RESOLVED);
+        // After verification the officials on a report are fixed (QA, Josh); the edit form shows them read-only.
+        m.put("officialsLocked", r.status == ReportStatus.VERIFIED || r.progress != Progress.OPEN
+                || r.updates.stream().anyMatch(u -> "VERIFIED".equals(u.kind)));
+        m.put("canDelete", manage && r.status != ReportStatus.DELETED);
         m.put("reporter", displayName(r.ownerId));
         m.put("views", r.views);
         m.put("tagged", tagged(r));
@@ -200,7 +206,8 @@ public class Views {
     /** Screens 52/53: an official's overview with resolved and pending report lists. */
     public Map<String, Object> official(LeaderboardService.OfficialRecord rec, User viewer) {
         return Json.obj("official", rec.official().toMap(), "rank", rec.rank(), "badge", rec.badge(),
-                "period", rec.period(), "resolved", reports(rec.resolved(), viewer), "pending", reports(rec.pending(), viewer));
+                "period", rec.period(), "from", rec.range().fromDate(), "to", rec.range().toDate(),
+                "resolved", reports(rec.resolved(), viewer), "pending", reports(rec.pending(), viewer));
     }
 
     public Map<String, Object> notification(Notification n, User reader) {

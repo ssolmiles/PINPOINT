@@ -116,17 +116,32 @@ public final class Validator {
         return v;
     }
 
-    /** Registration rule from the proposal: 8–12 characters. */
+    /** Symbols that count toward the password rule (QA, Josh): ! @ # $ % & * _ - + / */
+    public static final String PASSWORD_SYMBOLS = "!@#$%&*_-+/";
+    public static final int PASSWORD_MAX = 64;
+
+    /**
+     * Password rule (QA, Josh): at least 8 characters (no 12-character cap any more), with at least one uppercase
+     * letter, one lowercase letter, one number and one symbol from {@link #PASSWORD_SYMBOLS}. The 64-character cap
+     * only guards the server against absurd input.
+     */
     public static String password(String value, String field) {
         if (value == null || value.isEmpty()) throw empty(field);
-        if (value.length() < 8 || value.length() > 12) {
-            throw ApiException.badRequest("PASSWORD_LENGTH", "Use 8–12 characters.", field);
+        if (value.length() < 8) throw ApiException.badRequest("PASSWORD_LENGTH", "Use at least 8 characters.", field);
+        if (value.length() > PASSWORD_MAX) {
+            throw ApiException.badRequest("PASSWORD_LENGTH", "Use " + PASSWORD_MAX + " characters or fewer.", field);
         }
-        if (!value.matches(".*\\d.*")) {
+        if (value.chars().noneMatch(Character::isUpperCase)) {
+            throw ApiException.badRequest("PASSWORD_UPPER", "Include at least one uppercase letter (A–Z).", field);
+        }
+        if (value.chars().noneMatch(Character::isLowerCase)) {
+            throw ApiException.badRequest("PASSWORD_LOWER", "Include at least one lowercase letter (a–z).", field);
+        }
+        if (value.chars().noneMatch(Character::isDigit)) {
             throw ApiException.badRequest("PASSWORD_NUMBER", "Include at least one number.", field);
         }
-        if (!value.matches(".*[^A-Za-z0-9].*")) {
-            throw ApiException.badRequest("PASSWORD_SPECIAL", "Include at least one special character (for example !, @ or #).", field);
+        if (value.chars().noneMatch(c -> PASSWORD_SYMBOLS.indexOf(c) >= 0)) {
+            throw ApiException.badRequest("PASSWORD_SPECIAL", "Include at least one of these symbols: ! @ # $ % & * _ - + /", field);
         }
         return value;
     }

@@ -9,14 +9,24 @@ const field = (name, label, attrs, hint = '') => html`<div class="field" data-fi
   <label class="label" for="${name}">${label}</label>
   <input class="input" id="${name}" name="${name}" ${attrs}>${hint ? html`<div class="hint">${hint}</div>` : ''}</div>`;
 
-/** Password with show/hide and a live 8–12 character counter (QA: the rule was hard to meet blindly). */
+/** Password with show/hide and a live checklist of the rule (QA: the rule was hard to meet blindly). */
 const passwordField = (label, placeholder, autocomplete, rule) => html`<div class="field" data-field="password">
   <label class="label" for="password">${label}</label>
   <div class="input-wrap">
     <input class="input" id="password" name="password" type="password" placeholder="${placeholder}" autocomplete="${autocomplete}"
-      maxlength="${rule ? 12 : 64}" ${rule ? html`aria-describedby="pw-rule"` : ''}>
+      maxlength="64" ${rule ? html`aria-describedby="pw-rule"` : ''}>
     <button class="in-btn" type="button" data-reveal aria-label="${t('showPassword')}">${ic('eye', 22)}</button>
-  </div>${rule ? html`<div class="hint pw-rule" id="pw-rule" aria-live="polite"></div>` : ''}</div>`;
+  </div>${rule ? html`<ul class="hint pw-rule" id="pw-rule"></ul>` : ''}</div>`;
+
+// Password rule (QA, Josh): 8+ characters, an uppercase and a lowercase letter, a number and one of ! @ # $ % & * _ - + /
+const PW_SYMBOLS = '!@#$%&*_-+/';
+const PW_RULES = [
+  ['pwRuleLength', (v) => v.length >= 8],
+  ['pwRuleUpper', (v) => /\p{Lu}/u.test(v)],
+  ['pwRuleLower', (v) => /\p{Ll}/u.test(v)],
+  ['pwRuleNumber', (v) => /\d/.test(v)],
+  ['pwRuleSymbol', (v) => [...v].some((c) => PW_SYMBOLS.includes(c))],
+];
 
 function wirePassword(root) {
   root.querySelectorAll('[data-reveal]').forEach((b) => b.addEventListener('click', () => {
@@ -30,10 +40,11 @@ function wirePassword(root) {
   if (!rule) return;
   const input = $('#password', root);
   const draw = () => {
-    const n = input.value.length;
-    const ok = n >= 8 && n <= 12 && /\d/.test(input.value) && /[^A-Za-z0-9]/.test(input.value);
-    rule.classList.toggle('ok', ok);
-    render(rule, html`${ic(ok ? 'check' : 'info', 14)}<span>${t('passwordCount', { n })}</span>`);
+    const v = input.value;
+    render(rule, PW_RULES.map(([key, test]) => {
+      const ok = test(v);
+      return html`<li class="${ok ? 'ok' : ''}">${ic(ok ? 'check' : 'info', 14)}<span>${t(key)}</span><span class="sr-only">${ok ? t('ruleMet') : t('ruleNotMet')}</span></li>`;
+    }));
   };
   input.addEventListener('input', draw);
   draw();

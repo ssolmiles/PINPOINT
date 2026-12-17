@@ -58,7 +58,8 @@ public class AdminService {
      */
     public List<Report> reports(String stageRaw, String query) {
         String stage = stageRaw == null || stageRaw.isBlank() ? "PENDING" : stageRaw.trim().toUpperCase(Locale.ROOT);
-        if (!STAGES.contains(stage)) {
+        boolean all = "ALL".equals(stage); // QA (Josh): an "All" view next to the stage tabs
+        if (!all && !STAGES.contains(stage)) {
             throw ApiException.badRequest("INVALID_STATUS", "Choose a stage from the list.", "status");
         }
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
@@ -68,7 +69,7 @@ public class AdminService {
             case "IN_PROGRESS" -> Comparator.comparing((Report r) -> r.waitingProof() == null).thenComparing(latest);
             default -> latest;
         };
-        return db.reports.stream().filter(r -> stage(r).equals(stage))
+        return db.reports.stream().filter(r -> all || stage(r).equals(stage))
                 .filter(r -> q.isEmpty() || haystack(r).contains(q))
                 .sorted(order).toList();
     }
@@ -84,6 +85,7 @@ public class AdminService {
         long now = System.currentTimeMillis();
         Map<String, Object> m = new LinkedHashMap<>();
         for (String s : STAGES) m.put(s, db.reports.stream().filter(r -> stage(r).equals(s)).count());
+        m.put("ALL", (long) db.reports.size());
         List<Report> live = db.reports.stream().filter(Report::isPublic).toList();
         m.put("proofWaiting", live.stream().filter(r -> r.waitingProof() != null).count());
         m.put("longUnresolved", live.stream()
@@ -136,29 +138,45 @@ public class AdminService {
     }
 
     /** Activity log: the latest admin actions, newest first, with names resolved for display. */
-    public List<Map<String, Object>> activity(int limit) {
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (int i = db.audit.size() - 1; i >= 0 && out.size() < limit; i--) {
-            AuditEntry a = db.audit.get(i);
-            Report r = a.reportId == null ? null : db.reportById(a.reportId).orElse(null);
-            out.add(Json.obj("id", a.id, "at", a.at, "action", a.action, "detail", a.detail,
-                    "admin", db.userById(a.adminId).map(User::publicName).orElse("Admin"),
-                    "reportId", a.reportId, "reportCode", r == null ? null : r.code, "reportTitle", r == null ? null : r.title,
-                    "userId", a.userId, "userName", a.userId == null ? null : db.userById(a.userId).map(User::publicName).orElse(null)));
+    public static final List<String> AUDIT_ROLES = List.of("ADMIN", "OFFICIAL", "RESIDENT");
+
+    /**
+     * The audit trail, newest first: every role, or one (ADMIN, OFFICIAL, RESIDENT), optionally for one report
+     * or one account (as actor or as the account acted on).
+     */
+    public Map<String, Object> activity(String roleRaw, Long reportId, Long userId, int limit) {
+        String role = roleRaw == null || roleRaw.isBlank() || "ALL".equalsIgnoreCase(roleRaw) ? null : roleRaw.toUpperCase();
+        if (role != null && !AUDIT_ROLES.contains(role)) {
+            throw ApiException.badRequest("INVALID_ROLE", "Choose All, Admin, Officials or Residents.", "role");
         }
-        return out;
+        List<Map<String, Object>> out = new ArrayList<>();
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (String r : AUDIT_ROLES) counts.put(r, 0L);
+        for (int i = db.audit.size() - 1; i >= 0; i--) {
+            AuditEntry a = db.audit.get(i);
+            if (reportId != null && !reportId.equals(a.reportId)) continue;
+            if (userId != null && a.actorId != userId && !userId.equals(a.userId)) continue;
+            counts.merge(a.role, 1L, Long::sum);
+            if (role != null && !role.equals(a.role)) continue;
+            if (out.size() < limit) out.add(entry(a));
+        }
+        return Json.obj("items", out, "counts", counts, "total", counts.values().stream().mapToLong(Long::longValue).sum());
+    }
+
+    private Map<String, Object> entry(AuditEntry a) {
+        Report r = a.reportId == null ? null : db.reportById(a.reportId).orElse(null);
+        User actor = db.userById(a.actorId).orElse(null);
+        String actorName = actor == null ? ("ADMIN".equals(a.role) ? "PINPOINT Moderator" : "Deleted account")
+                : actor.officialId != null ? db.officialById(actor.officialId).map(o -> o.name).orElse(actor.publicName())
+                : actor.publicName();
+        return Json.obj("id", a.id, "at", a.at, "action", a.action, "detail", a.detail,
+                "role", a.role, "actorId", a.actorId, "actor", actorName,
+                "reportId", a.reportId, "reportCode", r == null ? null : r.code, "reportTitle", r == null ? null : r.title,
+                "userId", a.userId, "userName", a.userId == null ? null : db.userById(a.userId).map(User::publicName).orElse(null));
     }
 
     private void audit(User admin, String action, Long reportId, Long userId, String detail) {
-        AuditEntry a = new AuditEntry();
-        a.id = db.newAuditId();
-        a.at = System.currentTimeMillis();
-        a.adminId = admin.id;
-        a.action = action;
-        a.reportId = reportId;
-        a.userId = userId;
-        a.detail = detail == null || detail.isBlank() ? null : detail;
-        db.audit.add(a);
+        db.log(admin, action, reportId, userId, detail);
     }
 
     /** A report can only be verified with photo evidence that is still attached (QA: no Verified without a photo). */
@@ -257,6 +275,11 @@ public class AdminService {
     public Report assign(User admin, long id, List<Long> officialIds, String note) {
         Report r = verifiedReport(id);
         if (r.progress == Progress.RESOLVED) throw ApiException.badRequest("ALREADY_RESOLVED", "This report is already resolved.", null);
+        // QA (Josh): once officials are assigned and the report is in progress, the assignment is fixed.
+        if (r.progress == Progress.IN_PROGRESS) {
+            throw ApiException.conflict("ASSIGNMENT_LOCKED",
+                    "Officials are already working on this report, so the assignment can no longer be changed.");
+        }
         if (officialIds == null || officialIds.isEmpty()) {
             throw ApiException.badRequest("OFFICIAL_REQUIRED", "Choose at least one official to work on it.", "officials");
         }
@@ -382,34 +405,6 @@ public class AdminService {
         return o;
     }
 
-    /** Admin edit (screen 60): corrects the text, sets the status and records why. The reporter is notified. */
-    public Report edit(User admin, long id, Map<String, Object> body) {
-        Report r = db.reportById(id).filter(x -> x.status != ReportStatus.DELETED)
-                .orElseThrow(() -> ApiException.notFound("That report could not be found."));
-        String title = text(body, "title");
-        String location = ReportService.location(body);
-        String description = text(body, "description");
-        String reason = text(body, "reason");
-        Validator.maxLength(title, ReportService.TITLE_MAX, "title", "Title");
-        Validator.minLength(description, ReportService.DESCRIPTION_MIN, "description", "Description");
-        Validator.maxLength(description, ReportService.DESCRIPTION_MAX, "description", "Description");
-        Validator.readable(description, "description");
-        Validator.maxLength(reason, 200, "reason", "Reason for edit");
-        profanity.check(title + " " + location + " " + description + " " + reason, "description", "report");
-
-        long now = System.currentTimeMillis();
-        r.title = title;
-        r.locationText = location;
-        r.description = description;
-        r.updatedAt = now;
-        r.updates.add(new ReportUpdate(now, "EDITED", "Edited by a moderator: " + reason));
-        notifications.notify(r.ownerId, admin.id, NotificationType.EDITED, r.id, true,
-                "editedByModerator", "code", r.code, "reason", reason);
-        audit(admin, "EDITED", r.id, r.ownerId, reason);
-        db.save();
-        return r;
-    }
-
     /** Admin soft delete with a reason (screen 62). The record stays; the reporter gets a deleted-report notice. */
     public Report remove(User admin, long id, String reason) {
         Report r = db.reportById(id).orElseThrow(() -> ApiException.notFound("That report could not be found."));
@@ -423,6 +418,11 @@ public class AdminService {
         r.updates.add(new ReportUpdate(now, "DELETED", "Removed by a moderator: " + why));
         notifications.notify(r.ownerId, admin.id, NotificationType.DELETED, r.id, true,
                 "deletedByModerator", "code", r.code, "title", r.title, "reason", why);
+        // The officials it was tagged to see it leave their Tasks.
+        for (User o : db.accountsOf(r.taggedOfficialIds)) {
+            notifications.notify(o.id, admin.id, NotificationType.DELETED, r.id, false,
+                    "removedTagged", "code", r.code, "title", r.title, "reason", why);
+        }
         audit(admin, "DELETED", r.id, r.ownerId, why);
         db.save();
         return r;

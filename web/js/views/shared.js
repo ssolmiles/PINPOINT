@@ -164,7 +164,7 @@ export function reportCard(r, { from = 'feed', link = `#/report/${r.id}?from=${f
       <div class="meta-row">${statusChip(r)}${verified ? openDays(r) : ''}</div>
       ${r.notResolvedReason ? html`<div class="small task-why">${t('notResolvedWhy', { reason: r.notResolvedReason })}</div>` : ''}
       ${r.tagged.length ? html`<div class="tagged">${t('taggedList', { names: taggedNames(r) })}</div>` : ''}
-      ${moderate ? html`<div class="row-actions mod">${ic('shield', 14)}<a href="#/admin/edit/${r.id}">${t('edit')}</a>
+      ${moderate ? html`<div class="row-actions mod">${ic('shield', 14)}<a href="#/report/${r.id}?from=feed">${t('viewReport')}</a>
         <a class="danger" href="#/admin/delete/${r.id}">${t('removeFromFeed')}</a></div>` : ''}
       ${verified ? html`<div class="actions-row">
         <button class="act" type="button" data-react="${r.id}" aria-pressed="${r.myReactions.length > 0}">${ic('heart', 18, 'class="heart"')}${t('reactN', { n: reactionCount(r) })}</button>

@@ -71,6 +71,24 @@ public final class Messages {
             Map.entry("reopenedNotResolved", new String[] {
                     "Report {code} was reopened as not resolved: {reason} Please check it and send new proof.",
                     "Binuksan ulit ang report {code} bilang hindi pa naaayos: {reason} Pakisuri at magpadala ng bagong patunay."}),
+            Map.entry("newReport", new String[] {
+                    "{user} submitted report {code} ({title}). It is waiting for review.",
+                    "Nagsumite si {user} ng report {code} ({title}). Naghihintay ito ng pagsusuri."}),
+            Map.entry("reportEdited", new String[] {
+                    "{user} edited report {code} ({title}). It is back in review.",
+                    "In-edit ni {user} ang report {code} ({title}). Sinusuri itong muli."}),
+            Map.entry("deletedByOwner", new String[] {
+                    "{user} deleted report {code} ({title}), so it left your tasks.",
+                    "Binura ni {user} ang report {code} ({title}), kaya wala na ito sa iyong mga gawain."}),
+            Map.entry("removedTagged", new String[] {
+                    "The admin removed report {code} ({title}) that was tagged to you. Reason: {reason}",
+                    "Inalis ng admin ang report {code} ({title}) na naka-tag sa iyo. Dahilan: {reason}"}),
+            Map.entry("commentTagged", new String[] {
+                    "{user} commented on report {code}, which is tagged to you: \"{text}\"",
+                    "Nagkomento si {user} sa report {code} na naka-tag sa iyo: \"{text}\""}),
+            Map.entry("workStartedAdmin", new String[] {
+                    "{official} started work on report {code}.",
+                    "Sinimulan na ng {official} ang pag-aayos sa report {code}."}),
             Map.entry("news", new String[] {
                     "{user} shared a news link on your report {code}.",
                     "Nagbahagi si {user} ng news link sa iyong report {code}."}));
