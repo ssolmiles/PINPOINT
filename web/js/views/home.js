@@ -1,10 +1,12 @@
 // Home Map (design 19), Zoomed out clusters (25), Outside service area (26) and the Emergency sheet (24).
-import { html, render, ic, get, toast, toastError, openSheet, days, $ } from '../core.js';
+import { html, render, ic, get, toast, toastError, openSheet, days, $, busy } from '../core.js';
 import { t } from '../i18n.js';
 import { createMap, distanceKm } from '../map.js';
 import { state, go, bottomNav } from './shared.js';
 
-const LEVELS = [['LONG_UNRESOLVED', 'red', 'longUnresolved'], ['IN_PROGRESS', 'amber', 'inProgress'], ['RESOLVED', 'green', 'resolved']];
+// Four pin colours (QA): red long unresolved (8 days and beyond), orange unresolved (first week), yellow in progress, green resolved.
+const LEVELS = [['LONG_UNRESOLVED', 'red', 'longUnresolved'], ['UNRESOLVED', 'orange', 'unresolved'], ['IN_PROGRESS', 'amber', 'inProgress'],
+  ['RESOLVED', 'green', 'resolved']];
 const HOTLINES = [['hotlineCdrrmo', '(02) 8403-2648'], ['hotlineBfp', '(02) 8808-0617']];
 const tel = (n) => 'tel:' + n.replace(/[^\d+]/g, '');
 /** A mouse-driven computer cannot place calls, so there a hotline tap copies the number instead (QA). */
@@ -42,6 +44,22 @@ function emergencySheet() {
   });
 }
 
+/** Map legend (QA suggestion): what each pin colour means and how a hazard moves between them. */
+function legendSheet() {
+  const n = state.config.longUnresolvedDays;
+  openSheet(html`
+    <div class="sheet-head"><h2>${t('legendTitle')}</h2>
+      <button class="close" type="button" data-close aria-label="${t('close')}">${ic('x', 24)}</button></div>
+    <p class="small muted" style="margin:8px 0 16px">${t('legendLead')}</p>
+    <ul class="legend">
+      <li>${ic('pin', 22, 'style="color:var(--red)"')}<span><strong>${t('longUnresolved')}</strong><small>${t('legendRed', { n })}</small></span></li>
+      <li>${ic('pin', 22, 'style="color:var(--orange)"')}<span><strong>${t('unresolved')}</strong><small>${t('legendOrange', { n: n - 1 })}</small></span></li>
+      <li>${ic('pin', 22, 'style="color:var(--amber)"')}<span><strong>${t('inProgress')}</strong><small>${t('legendAmber')}</small></span></li>
+      <li>${ic('pin', 22, 'style="color:var(--green)"')}<span><strong>${t('resolved')}</strong><small>${t('legendGreen')}</small></span></li>
+    </ul>
+    <p class="fine" style="margin-top:16px">${t('legendFoot')}</p>`, { label: t('legendTitle') });
+}
+
 export async function homeView(root) {
   const cfg = state.config;
   const city = { lat: cfg.map.lat, lng: cfg.map.lng };
@@ -54,7 +72,8 @@ export async function homeView(root) {
     <div id="map"></div>
     <div class="map-top">
       <div class="greet">
-        <div class="grow"><div class="hello">${greeting()}</div><div class="who">${t('neighbor')}</div></div>
+        <div class="grow"><div class="hello">${greeting()}</div><div class="who">${state.user.isAdmin ? t('adminViewMode')
+          : state.user.isOfficial ? state.user.official.name : t('neighbor')}</div></div>
         <a class="sq-btn" href="#/inbox" aria-label="${t('inbox')}">${ic('bell', 22)}${state.user.unread ? html`<span class="dot"></span>` : ''}</a>
         <button class="sq-btn danger" type="button" id="sos" aria-label="${t('emergency')}">${ic('warning', 22)}</button>
       </div>
@@ -81,7 +100,11 @@ export async function homeView(root) {
         <div class="map-zoom"><button type="button" id="zin" aria-label="${t('zoomIn')}">${ic('plus', 22)}</button>
           <button type="button" id="zout" aria-label="${t('zoomOut')}">${ic('minus', 22)}</button></div></div>
       <section class="card glance" aria-labelledby="glance-title">
-        <h2 id="glance-title">${t('areaGlance')}</h2>
+        <div class="row between"><h2 id="glance-title">${t('areaGlance')}</h2>
+          <span class="glance-tools">
+            <button type="button" id="legend" aria-label="${t('legendTitle')}" title="${t('legendTitle')}">${ic('info', 18)}</button>
+            <button type="button" id="reload" aria-label="${t('refresh')}" title="${t('refresh')}">${ic('refresh', 18)}</button>
+          </span></div>
         <div class="sub" id="glance-sub"></div>
         <div class="glance-stats" id="stats"></div>
         <div class="glance-foot" id="oldest"></div>
@@ -168,15 +191,22 @@ export async function homeView(root) {
   $('#zin', root).addEventListener('click', () => map.zoomIn());
   $('#zout', root).addEventListener('click', () => map.zoomOut());
   $('#sos', root).addEventListener('click', emergencySheet);
+  $('#legend', root).addEventListener('click', legendSheet);
+  // Refresh (QA): fetch the latest verified pins without reopening the page.
+  async function loadPins() {
+    try {
+      pins = (await get('/api/map/pins')).pins;
+      return draw();
+    } catch (err) { toastError(err); return null; }
+  }
+  $('#reload', root).addEventListener('click', (e) => busy(e.currentTarget, async () => {
+    e.currentTarget.classList.add('spin');
+    try { if (await loadPins() !== null) toast(t('mapUpdated')); } finally { $('#reload', root)?.classList.remove('spin'); }
+  }));
 
   requestAnimationFrame(home);
   draw();
-  try {
-    pins = (await get('/api/map/pins')).pins;
-    const oldest = draw();
-    if (oldest) select(oldest);
-  } catch (err) {
-    toastError(err);
-  }
+  const oldest = await loadPins();
+  if (oldest) select(oldest);
   return () => map.destroy();
 }

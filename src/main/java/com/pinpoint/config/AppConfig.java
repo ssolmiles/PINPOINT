@@ -15,6 +15,7 @@ public final class AppConfig {
     public final boolean seedDemoData;
     public final String adminEmail;
     public final String adminPassword;
+    public final String officialPassword;
     public final double mapCenterLat;
     public final double mapCenterLng;
     public final int mapDefaultZoom;
@@ -33,11 +34,12 @@ public final class AppConfig {
         seedDemoData = Boolean.parseBoolean(p.getProperty("seed.demo", "true"));
         adminEmail = p.getProperty("admin.email", "admin@pinpoint.local");
         adminPassword = p.getProperty("admin.password", "Admin1234!");
+        officialPassword = p.getProperty("official.password", "Official1!");
         mapCenterLat = Double.parseDouble(p.getProperty("map.center.lat", "14.3580"));
         mapCenterLng = Double.parseDouble(p.getProperty("map.center.lng", "121.0480"));
         mapDefaultZoom = Integer.parseInt(p.getProperty("map.zoom", "15"));
         areaName = p.getProperty("map.area.name", "San Pedro, Laguna");
-        longUnresolvedDays = Integer.parseInt(p.getProperty("aging.long.unresolved.days", "7"));
+        longUnresolvedDays = Integer.parseInt(p.getProperty("aging.long.unresolved.days", "8"));
         serviceRadiusKm = Double.parseDouble(p.getProperty("service.radius.km", "6"));
         maxReportsPerDay = Integer.parseInt(p.getProperty("reports.max.per.day", "10"));
         properties = p;

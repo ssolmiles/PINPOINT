@@ -88,6 +88,8 @@ public class ReportService {
         String location = location(body);
         String description = Validator.cleanText(Json.str(body, "description"));
         Validator.meaningful(Validator.required(description, "description"), "description");
+        Validator.minLength(description, DESCRIPTION_MIN, "description", "Description");
+        Validator.readable(description, "description");
         Category category = Category.parse(Validator.required(Json.str(body, "category"), "category"));
         if (category == null) throw ApiException.badRequest("INVALID_CATEGORY", "Choose a hazard type.", "category");
 
@@ -97,12 +99,12 @@ public class ReportService {
             title = Validator.cleanText(Json.str(body, "customHazard"));
             Validator.meaningful(Validator.required(title, "customHazard"), "customHazard");
             Validator.maxLength(title, TITLE_MAX, "customHazard", "Hazard name");
+            Validator.readable(title, "customHazard");
         } else if (title == null || title.isEmpty()) {
             title = category.label(user.language);
         }
         Validator.meaningful(title, "title");
         Validator.maxLength(title, TITLE_MAX, "title", "Title");
-        Validator.minLength(description, DESCRIPTION_MIN, "description", "Description");
         Validator.maxLength(description, DESCRIPTION_MAX, "description", "Description");
 
         profanity.check(location, "street", "location");
@@ -128,9 +130,23 @@ public class ReportService {
     }
 
     public Report create(User user, Map<String, Object> body) {
+        if (!user.isResident()) {
+            throw ApiException.forbidden("Admin and official accounts see the map in view mode and cannot drop pins.");
+        }
         checkEligibleToSubmit(user);
         Fields f = validate(user, body);
+        checkNotResubmitted(user, f);
         String photo = Json.str(body, "photo");
+        if (photo == null || photo.isBlank()) throw Validator.empty("photo");
+        // Duplicates are checked once the form itself is valid, so the resident fixes their own mistakes first.
+        if (!Json.bool(body, "confirmDuplicate", false)) {
+            List<Map<String, Object>> near = similarFor(user, f.category().name(), f.lat(), f.lng());
+            if (!near.isEmpty()) {
+                throw new ApiException(409, "POSSIBLE_DUPLICATE",
+                        "This hazard may already be reported here. Check the open report nearby before sending a new one.", null)
+                        .withDetails(near);
+            }
+        }
         String photoFile = images.saveDataUrl(photo);   // validated last, so a bad form does not store files
 
         long now = System.currentTimeMillis();
@@ -221,6 +237,67 @@ public class ReportService {
         }
     }
 
+    // ------------------------------------------------------------------ duplicates (QA: identify or handle duplicate reports)
+
+    /** Reports this close, of the same hazard type, are treated as the same incident. */
+    public static final double DUPLICATE_RADIUS_M = 60;
+    private static final long DUPLICATE_WINDOW_MS = 60 * Hazard.DAY_MS;
+
+    public static double distanceM(double lat1, double lng1, double lat2, double lng2) {
+        double r = 6_371_000;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 2 * r * Math.asin(Math.min(1, Math.sqrt(a)));
+    }
+
+    /**
+     * Open reports (pending, or verified and not yet resolved) of the same hazard type near a point,
+     * nearest first. Rejected, deleted and resolved reports never count.
+     */
+    public List<Report> similar(Category category, double lat, double lng, Long excludeId) {
+        long since = System.currentTimeMillis() - DUPLICATE_WINDOW_MS;
+        return db.reports.stream()
+                .filter(r -> excludeId == null || r.id != excludeId)
+                .filter(r -> r.category == category && r.createdAt >= since)
+                .filter(r -> r.status == ReportStatus.PENDING || (r.status == ReportStatus.VERIFIED && r.progress != Progress.RESOLVED))
+                .filter(r -> distanceM(lat, lng, r.lat, r.lng) <= DUPLICATE_RADIUS_M)
+                .sorted(Comparator.comparingDouble(r -> distanceM(lat, lng, r.lat, r.lng)))
+                .toList();
+    }
+
+    /** Drop Pin asks before submitting: is this hazard already reported here? */
+    public List<Map<String, Object>> similarFor(User user, String categoryRaw, Double lat, Double lng) {
+        Validator.coordinates(lat, lng);
+        Category category = Category.parse(categoryRaw);
+        if (category == null) return List.of();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Report r : similar(category, lat, lng, null)) {
+            long meters = Math.round(distanceM(lat, lng, r.lat, r.lng));
+            if (r.isPublic() || canManage(user, r)) {
+                out.add(Json.obj("id", r.id, "code", r.code, "title", r.title, "locationText", r.locationText,
+                        "status", r.status, "mine", r.ownerId == user.id, "meters", meters));
+            } else {
+                // Someone else's report still in review is private: say it exists, never what it says.
+                out.add(Json.obj("id", null, "status", r.status, "mine", false, "meters", meters));
+            }
+        }
+        return out;
+    }
+
+    /** Stops the same pin being sent twice (double tap, retry after a slow connection). */
+    private void checkNotResubmitted(User user, Fields f) {
+        long since = System.currentTimeMillis() - 10 * 60 * 1000;
+        boolean again = db.reports.stream().anyMatch(r -> r.ownerId == user.id && r.createdAt >= since
+                && r.status != ReportStatus.DELETED && r.category == f.category()
+                && distanceM(f.lat(), f.lng(), r.lat, r.lng) <= 25);
+        if (again) {
+            throw new ApiException(409, "DUPLICATE_SUBMISSION",
+                    "You already reported this hazard here a few minutes ago. Check My Reports.", null);
+        }
+    }
+
     // ------------------------------------------------------------------ lists
 
     public List<Report> mine(User user) {
@@ -232,6 +309,11 @@ public class ReportService {
         return db.reports.stream().filter(Report::isPublic).toList();
     }
 
+    /** Newest activity first: a report comes back to the top of the feed when it is resolved (QA: post resolved issues). */
+    public static long feedTime(Report r) {
+        return Math.max(Math.max(r.verifiedAt, r.createdAt), r.progress == Progress.RESOLVED ? r.resolvedAt : 0);
+    }
+
     /** Verified Reports Feed, newest first, with optional category and colour filters. */
     public List<Report> feed(String category, String level) {
         long now = System.currentTimeMillis();
@@ -240,7 +322,7 @@ public class ReportService {
                 .filter(r -> cat == null || r.category == cat)
                 .filter(r -> level == null || level.isBlank()
                         || Hazard.level(r, now, config.longUnresolvedDays).name().equalsIgnoreCase(level))
-                .sorted(Comparator.comparingLong((Report r) -> Math.max(r.verifiedAt, r.createdAt)).reversed())
+                .sorted(Comparator.comparingLong(ReportService::feedTime).reversed())
                 .toList();
     }
 

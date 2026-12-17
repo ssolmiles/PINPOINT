@@ -2,7 +2,7 @@
 import { html, render, ic, post, put, onSubmit, toast, $ } from '../core.js';
 import { LOGO } from '../icons.js';
 import { t, getLang, errorText } from '../i18n.js';
-import { state, go, topbar, wireBack, applyTheme, applyLang, placeFields } from './shared.js';
+import { state, go, topbar, wireBack, applyTheme, applyLang, placeFields, homeHash } from './shared.js';
 import { agreementText, wireAgreement } from './start.js';
 
 const field = (name, label, attrs, hint = '') => html`<div class="field" data-field="${name}">
@@ -69,7 +69,7 @@ export function loginView(root) {
     }
     applyTheme();
     applyLang();
-    go('#/map');
+    go(homeHash());
   });
 }
 

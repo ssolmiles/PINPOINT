@@ -4,7 +4,7 @@ import { t } from '../i18n.js';
 import { go, brandbar, mapPreview, langToggle, wireLang } from './shared.js';
 import { LOGO } from '../icons.js';
 
-const HAZARD_MARKERS = [['red', 70, 46], ['amber', 226, 30], ['green', 170, 76]];
+const HAZARD_MARKERS = [['red', 70, 46], ['orange', 300, 64], ['amber', 226, 30], ['green', 170, 76]];
 
 function agreementDialog() {
   infoDialog(t('userAgreement'), html`
@@ -39,6 +39,7 @@ const slideCards = {
       <p class="h17" style="margin-top:8px">${t('reportToResolution')}</p>
       <div class="status-table">
         ${chip('pending', t('pending'))}<span class="muted">${t('forReview')}</span>
+        ${chip('orange', t('unresolved'))}<span class="muted">${t('openUnderWeek')}</span>
         ${chip('red', t('longUnresolved'))}<span class="muted">${t('openLonger')}</span>
         ${chip('amber', t('inProgress'))}<span class="muted">${t('beingWorkedOn')}</span>
         ${chip('green', t('resolved'))}<span class="muted">${t('closed')}</span>

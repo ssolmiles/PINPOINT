@@ -5,6 +5,7 @@ import com.pinpoint.api.Views;
 import com.pinpoint.config.AppConfig;
 import com.pinpoint.db.Database;
 import com.pinpoint.db.DemoSeeder;
+import com.pinpoint.db.OfficialDirectory;
 import com.pinpoint.http.Router;
 import com.pinpoint.http.SessionStore;
 import com.pinpoint.http.StaticFileHandler;
@@ -16,6 +17,7 @@ import com.pinpoint.service.InteractionService;
 import com.pinpoint.service.LeaderboardService;
 import com.pinpoint.service.Mailer;
 import com.pinpoint.service.NotificationService;
+import com.pinpoint.service.OfficialService;
 import com.pinpoint.service.ProfanityFilter;
 import com.pinpoint.service.ReportService;
 import com.sun.net.httpserver.HttpServer;
@@ -51,13 +53,16 @@ public final class PinpointApp {
         InteractionService interactions = new InteractionService(db, profanity, notifications);
         AdminService admin = new AdminService(db, notifications, profanity);
         LeaderboardService leaderboard = new LeaderboardService(db);
+        OfficialService officials = new OfficialService(db, notifications, profanity, images);
         Views views = new Views(db, config, interactions);
         Geocoder geocoder = new Geocoder(config.properties);
 
         DemoSeeder.seed(db, auth, config, images);
+        OfficialDirectory.ensure(db, auth, config);   // the 27 barangay captains and city offices, with accounts
 
         Router router = new Router(db, sessions, new StaticFileHandler(config.webDir));
-        new Api(db, config, sessions, auth, reports, interactions, admin, leaderboard, notifications, images, views, mailer, geocoder)
+        new Api(db, config, sessions, auth, reports, interactions, admin, leaderboard, notifications, images, views, mailer, geocoder,
+                officials)
                 .register(router);
 
         HttpServer server = HttpServer.create(new InetSocketAddress(config.port), 0);

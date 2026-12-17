@@ -1,7 +1,7 @@
 // Accountability Leaderboard (design 49–51) and an official's resolved / pending reports (52–53).
-import { html, render, ic, get, $, toastError, levelChip, chip } from '../core.js';
+import { html, render, ic, get, post, $, toast, toastError, levelChip, chip, onSubmit } from '../core.js';
 import { t, getLang } from '../i18n.js';
-import { go, subbar, pageHead, wireBack, bottomNav, emptyState } from './shared.js';
+import { state, go, subbar, pageHead, wireBack, bottomNav, emptyState } from './shared.js';
 
 const PERIODS = ['day', 'week', 'month'];
 const pad = (n) => String(n).padStart(2, '0');
@@ -36,7 +36,7 @@ export async function leaderboardView(root, { query }) {
   wireBack(root);
   wireTabs(root);
   try {
-    const { rows, sample } = await get('/api/leaderboard?period=' + period);
+    const { rows, sample, hidden = [] } = await get('/api/leaderboard?period=' + period);
     if (sample) $('#when', root).textContent += ` · ${t('sampleData')}`;
     const top = rows.slice(0, 5);
     const more = rows.slice(5);
@@ -50,8 +50,15 @@ export async function leaderboardView(root, { query }) {
           ${r.description ? html`<span class="desc meta" style="display:block">${(getLang() === 'fil' && r.descriptionFil) || r.description}</span>` : ''}</span></a>`)}</div>
       ${more.length ? html`<h2 class="section-title">${t('moreResponders')}</h2>
         <div class="list">${more.map((r) => html`<a class="card rank-row" href="#/official/${r.officialId}?period=${period}">
-          <span class="rank">${pad(r.rank)}</span><span class="h15 grow ellipsis">${r.name}</span><span class="done">${t('resolvedN', { n: r.resolutions })}</span></a>`)}</div>` : ''}`
+          <span class="rank">${pad(r.rank)}</span><span class="h15 grow ellipsis">${r.name}</span><span class="done">${t('resolvedN', { n: r.resolutions })}</span></a>`)}</div>` : ''}
+      ${state.user.isAdmin ? html`<p class="fine" style="margin-top:12px">${ic('shield', 12)} ${t('lbModerateHint')}</p>` : ''}`
       : emptyState('trophy', t('lbEmpty')));
+    // Moderators also see who is hidden from the board, to show them again.
+    if (hidden.length) {
+      $('#rows', root).insertAdjacentHTML('beforeend', String(html`<h2 class="section-title">${t('lbHidden')}</h2>
+        <div class="list">${hidden.map((h) => html`<a class="card rank-row" href="#/official/${h.officialId}?period=${period}">
+          ${ic('eyeOff', 18)}<span class="h15 grow ellipsis">${h.name}</span><span class="done">${t('hiddenChip')}</span></a>`)}</div>`));
+    }
   } catch (err) { toastError(err); }
 }
 
@@ -72,6 +79,14 @@ export async function officialView(root, { params, query }) {
       <div class="tot">${t('resolvedN', { n: data.resolved.length })}  ·  ${t('pendingN', { n: data.pending.length })}</div>
       <div class="meta">${t(period)} · ${t('communityData')}</div>
     </section>
+    ${state.user.isAdmin ? html`<section class="card soft mt lb-mod">
+      <div class="row between"><div class="h15">${ic('shield', 16)} ${t('lbModeration')}</div>${o.hidden ? chip('red', t('hiddenChip'), 'sm') : chip('green', t('shownChip'), 'sm')}</div>
+      <p class="desc">${t(o.hidden ? 'lbHiddenBody' : 'lbShownBody')}</p>
+      <form novalidate id="lb-form"><span data-msg hidden></span>
+        ${o.hidden ? '' : html`<div class="field" data-field="reason"><label class="label" for="reason">${t('reason')}</label>
+          <input class="input" id="reason" name="reason" maxlength="200" placeholder="${t('lbHideReasonPh')}"></div>`}
+        <button class="btn ${o.hidden ? 'btn-primary' : 'btn-danger'}" type="submit">${t(o.hidden ? 'lbShow' : 'lbHide')}</button></form>
+    </section>` : ''}
     <div class="tabs mt" role="group">
       <button class="tab" type="button" data-href="${base}resolved" aria-pressed="${tab === 'resolved'}">${t('resolved')}</button>
       <button class="tab" type="button" data-href="${base}pending" aria-pressed="${tab === 'pending'}">${t('pending')}</button>
@@ -85,4 +100,12 @@ export async function officialView(root, { params, query }) {
   </main>`);
   wireBack(root);
   wireTabs(root);
+  const form = $('#lb-form', root);
+  if (form) {
+    onSubmit(form, async (f) => {
+      await post(`/api/admin/officials/${o.id}/leaderboard`, { hidden: !o.hidden, reason: f.reason?.value });
+      toast(t(o.hidden ? 'lbShownToast' : 'lbHiddenToast'));
+      officialView(root, { params, query });
+    });
+  }
 }

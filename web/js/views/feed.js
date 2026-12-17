@@ -1,10 +1,26 @@
 // Verified Reports feed (design 32) with the comment sheet (33), and Search (44–48).
-import { html, render, ic, get, del, $, toastError, showFormError, onSubmit, notice } from '../core.js';
+import { html, render, ic, get, del, $, toastError, showFormError, onSubmit, notice, loadFailed, pullToRefresh, refreshButton } from '../core.js';
 import { t } from '../i18n.js';
 import { go, replaceRoute, subbar, pageHead, wireBack, bottomNav, reportCard, emptyState, reactionCount } from './shared.js';
 import { toggleReaction, commentsSheet } from './report.js';
 
-const WEEK = 7 * 24 * 60 * 60 * 1000;
+/** Reactions plus comments: how much attention a report has had. */
+const engagement = (r) => reactionCount(r) + r.commentCount;
+/** Latest activity: a report comes back to the top when it is resolved, so the feed posts resolved issues. */
+const posted = (r) => Math.max(r.verifiedAt, r.createdAt, r.level === 'RESOLVED' ? r.resolvedAt : 0);
+const newest = (a, b) => posted(b) - posted(a);
+
+/**
+ * Feed filters (QA): Recent stays the default so new and urgent reports are always seen; Most reacted is an
+ * extra view; Needs attention puts the reports with the least engagement first, oldest first, so they get a spotlight.
+ */
+const SORTS = {
+  recent: (list) => [...list].sort(newest),
+  reacted: (list) => [...list].sort((a, b) => engagement(b) - engagement(a) || newest(a, b)),
+  attention: (list) => [...list].filter((r) => r.progress !== 'RESOLVED')
+    .sort((a, b) => engagement(a) - engagement(b) || a.createdAt - b.createdAt),
+  long: (list) => [...list].sort((a, b) => b.ageDays - a.ageDays),
+};
 
 /** React and Comment buttons on report cards, for any list of cards. */
 function wireCardActions(list) {
@@ -24,24 +40,31 @@ function wireCardActions(list) {
 }
 
 export async function feedView(root, { query }) {
-  const filter = ['long', 'recent'].includes(query.f) ? query.f : '';
-  const pills = [['', t('allReports'), ''], ['long', t('longUnresolved'), 'alert'], ['recent', t('recent'), '']];
+  const filter = SORTS[query.f] ? query.f : 'recent';
+  const pills = [['recent', t('recent'), ''], ['reacted', t('mostReacted'), ''], ['attention', t('needsAttention'), ''],
+    ['long', t('longUnresolved'), 'alert']];
   render(root, html`<main class="page wide">
-    <div style="margin-top:12px">${pageHead(t('feedTitle'), t('feedLead'))}</div>
-    <div class="chips" role="group" aria-label="${t('filter')}" style="margin:-4px 0 20px">
+    <div class="head-row" style="margin-top:12px">${pageHead(t('feedTitle'), t('feedLead'))}<span id="refresh-slot"></span></div>
+    <div class="chips" role="group" aria-label="${t('filter')}" style="margin:-4px 0 8px">
       ${pills.map(([v, label, cls]) => html`<button class="pill ${cls}" type="button" data-f="${v}" aria-pressed="${v === filter}">${label}</button>`)}
     </div>
+    <p class="fine" style="margin:0 0 16px">${t('sortHint_' + filter)}</p>
     <div class="list" id="list"><div class="page-loading">…</div></div>
     ${bottomNav('feed')}
   </main>`);
-  root.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => go('#/feed' + (b.dataset.f ? '?f=' + b.dataset.f : ''))));
+  root.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => go('#/feed' + (b.dataset.f === 'recent' ? '' : '?f=' + b.dataset.f))));
   const list = $('#list', root);
   wireCardActions(list);
-  try {
-    let { reports } = await get('/api/feed' + (filter === 'long' ? '?level=LONG_UNRESOLVED' : ''));
-    if (filter === 'recent') reports = reports.filter((r) => Date.now() - r.createdAt < WEEK);
-    render(list, reports.length ? reports.map((r) => reportCard(r)) : emptyState('file', t('emptyFeed')));
-  } catch (err) { toastError(err); }
+  async function load() {
+    try {
+      const { reports } = await get('/api/feed' + (filter === 'long' ? '?level=LONG_UNRESOLVED' : ''));
+      const shown = SORTS[filter](reports);
+      render(list, shown.length ? shown.map((r) => reportCard(r)) : emptyState('file', t('emptyFeed')));
+    } catch (err) { loadFailed(list, err, load); }
+  }
+  $('#refresh-slot', root).replaceWith(refreshButton(load));
+  pullToRefresh(root, load);
+  await load();
 }
 
 export async function searchView(root, { query }) {

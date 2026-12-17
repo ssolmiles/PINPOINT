@@ -36,21 +36,39 @@ export function wireBack(root) {
   root.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => {
     const target = b.dataset.back;
     if (target === 'history' && history.length > 1) history.back();
-    else go(target === 'history' ? '#/map' : target);
+    else go(target === 'history' ? homeHash() : target);
   }));
 }
 
+/** Home screen per role: officials start on their tasks, everyone else on the map. */
+export const homeHash = () => (state.user?.isOfficial ? '#/tasks' : '#/map');
+
+/**
+ * Bottom navigation. Residents get Drop Pin in the middle; admins see the map in view mode and get Admin there;
+ * officials get their Tasks first.
+ */
 export function bottomNav(active) {
-  const unread = state.user?.unread || 0;
+  const u = state.user || {};
+  const unread = u.unread || 0;
   const item = (key, hash, name, label) => html`<a class="nav-item" href="${hash}" ${active === key ? raw('aria-current="page"') : ''}>
       ${ic(name, 22)}<span>${label}</span>${key === 'account' && unread ? html`<span class="badge-dot">${unread > 99 ? '99+' : unread}</span>` : ''}</a>`;
+  const middle = u.isAdmin ? item('admin', '#/admin', 'shield', t('navAdmin'))
+    : u.isOfficial ? item('leaderboard', '#/leaderboard', 'trophy', t('navLeaderboard'))
+      : html`<a class="nav-item nav-drop" href="#/drop" ${active === 'drop' ? raw('aria-current="page"') : ''}><span class="fab">${ic('plus', 26)}</span><span>${t('navDrop')}</span></a>`;
   return html`<nav class="bottom-nav" aria-label="Main">
-    ${item('map', '#/map', 'map', t('navMap'))}
-    ${item('feed', '#/feed', 'file', t('navFeed'))}
-    <a class="nav-item nav-drop" href="#/drop" ${active === 'drop' ? raw('aria-current="page"') : ''}><span class="fab">${ic('plus', 26)}</span><span>${t('navDrop')}</span></a>
-    ${item('leaderboard', '#/leaderboard', 'trophy', t('navLeaderboard'))}
+    ${u.isOfficial ? item('tasks', '#/tasks', 'clipboard', t('navTasks')) : item('map', '#/map', 'map', t('navMap'))}
+    ${u.isOfficial ? item('map', '#/map', 'map', t('navMap')) : item('feed', '#/feed', 'file', t('navFeed'))}
+    ${middle}
+    ${u.isOfficial ? item('feed', '#/feed', 'file', t('navFeed')) : item('leaderboard', '#/leaderboard', 'trophy', t('navLeaderboard'))}
     ${item('account', '#/account', 'user', t('navAccount'))}
   </nav>`;
+}
+
+/** Before (the resident's photo) and after (the official's approved proof) side by side. */
+export function beforeAfter(r, size = '') {
+  return html`<div class="photo pair ${size}">
+    <figure>${r.photoUrl ? html`<img src="${r.photoUrl}" alt="${t('before')}: ${r.title}" loading="lazy">` : ''}<figcaption>${t('before')}</figcaption></figure>
+    <figure><img src="${r.afterPhotoUrl}" alt="${t('after')}: ${r.title}" loading="lazy"><figcaption>${t('after')}</figcaption></figure></div>`;
 }
 
 /** Report photo, or the design's soft placeholder when there is none. */
@@ -86,7 +104,8 @@ export function placeFields({ label, street = '', barangay = '', streetPh = '', 
 }
 
 /** Where a report was opened from, for its single "Back to …" button (QA: one back control). */
-const FROM = { feed: '#/feed', map: '#/map', mine: '#/account/reports', inbox: '#/inbox', search: 'history', official: 'history', admin: 'history' };
+const FROM = { feed: '#/feed', map: '#/map', mine: '#/account/reports', inbox: '#/inbox', search: 'history', official: 'history', admin: 'history',
+  tasks: 'history' };
 export function backTo(from) {
   const key = FROM[from] ? from : 'map';
   return { href: FROM[key], label: t('backTo_' + key) };
@@ -100,6 +119,10 @@ const UPDATE_PATTERNS = [
   [/^Report submitted and waiting for review\.$/, () => t('upd_submitted')],
   [/^Verified and published.*$/, () => t('upd_verified')],
   [/^Resolved\. Credited to (.+?) \([^)]*\)\.(?: Note: (.*))?$/s, (m) => t('upd_resolved', { name: m[1] }) + (m[2] ? ' ' + t('upd_note', { note: m[2] }) : '')],
+  [/^Marked as in progress\. Assigned to (.+?)\.(?: Note: (.*))?$/s, (m) => t('upd_assigned', { names: m[1] }) + (m[2] ? ' ' + t('upd_note', { note: m[2] }) : '')],
+  [/^Work started by (.+?)\.(?: Note: (.*))?$/s, (m) => t('upd_workStarted', { name: m[1] }) + (m[2] ? ' ' + t('upd_note', { note: m[2] }) : '')],
+  [/^Proof of repair sent by (.+) for review\.$/, (m) => t('upd_proof', { name: m[1] })],
+  [/^Not resolved: (.*)$/s, (m) => t('upd_notResolved', { reason: m[1] })],
   [/^Marked as in progress\.(?: Note: (.*))?$/s, (m) => t('upd_inProgress') + (m[1] ? ' ' + t('upd_note', { note: m[1] }) : '')],
   [/^Reopened\.(?: Note: (.*))?$/s, (m) => t('upd_reopened') + (m[1] ? ' ' + t('upd_note', { note: m[1] }) : '')],
   [/^Edited by a moderator: (.*)$/s, (m) => t('upd_editedBy', { reason: m[1] })],
@@ -129,13 +152,20 @@ function openDays(r) {
 /** Card used in the Verified Reports feed, search results and My Reports (design 32/36/46). */
 export function reportCard(r, { from = 'feed', link = `#/report/${r.id}?from=${from}` } = {}) {
   const verified = r.status === 'VERIFIED';
+  // Resolved hazards are posted with the official's approved proof next to the resident's photo.
+  const resolved = verified && r.level === 'RESOLVED' && r.resolvedBy;
+  const moderate = verified && state.user?.isAdmin;
   return html`<article class="card report-card" data-report="${r.id}">
-    <a href="${link}" tabindex="-1" aria-hidden="true">${photo(r)}</a>
+    <a href="${link}" tabindex="-1" aria-hidden="true">${r.afterPhotoUrl ? beforeAfter(r) : photo(r)}</a>
     <div class="body">
+      ${resolved ? html`<div class="resolved-by">${ic('check', 14)}${t('resolvedByOn', { name: r.resolvedBy.name, when: shortDate(r.resolvedAt) })}</div>` : ''}
       <h2 class="h17"><a href="${link}" style="color:inherit">${r.title}</a></h2>
       <div class="meta">${r.locationText}</div>
       <div class="meta-row">${statusChip(r)}${verified ? openDays(r) : ''}</div>
+      ${r.notResolvedReason ? html`<div class="small task-why">${t('notResolvedWhy', { reason: r.notResolvedReason })}</div>` : ''}
       ${r.tagged.length ? html`<div class="tagged">${t('taggedList', { names: taggedNames(r) })}</div>` : ''}
+      ${moderate ? html`<div class="row-actions mod">${ic('shield', 14)}<a href="#/admin/edit/${r.id}">${t('edit')}</a>
+        <a class="danger" href="#/admin/delete/${r.id}">${t('removeFromFeed')}</a></div>` : ''}
       ${verified ? html`<div class="actions-row">
         <button class="act" type="button" data-react="${r.id}" aria-pressed="${r.myReactions.length > 0}">${ic('heart', 18, 'class="heart"')}${t('reactN', { n: reactionCount(r) })}</button>
         <button class="act" type="button" data-comments="${r.id}">${ic('message', 18, 'class="bubble"')}${t('commentN', { n: r.commentCount })}</button>

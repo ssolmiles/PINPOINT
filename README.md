@@ -4,7 +4,9 @@
 
 INTE 201 Final Project · BSIT 2-2 · Polytechnic University of the Philippines – San Pedro Campus
 
-PINPOINT lets residents drop geotagged pins on a public map to report physical hazards (damaged sidewalks, broken streetlights, potholes, blocked drainage). Moderators verify each report, and the public can track how many days each one has gone unresolved.
+PINPOINT lets residents drop geotagged pins on a public map to report physical hazards (damaged sidewalks, broken streetlights, potholes, blocked drainage). Moderators verify each report, barangay captains and city offices fix them and send a photo as proof, and the public can track how many days each one has gone unresolved.
+
+**Three kinds of account:** *residents* report hazards; *officials* (the 27 barangay captains and the city offices) work on the reports tagged or assigned to them; the *admin* verifies reports, assigns officials and checks their proof before a report counts as resolved.
 
 **Tech stack:** Java (back end, web server, REST API, database) · HTML · CSS · JavaScript (front end). No frameworks and no external libraries; it runs on the plain JDK.
 
@@ -26,15 +28,55 @@ Then open **http://localhost:8080** in a browser. Stop the server with **Ctrl+C*
 
 ### Accounts created on first run
 
-| Role | Username | Email | Password |
+Every account below is created automatically the first time the server starts (and added to an existing database on the next start). These are **test credentials for a local or classroom demo**.
+
+| Role | Shown as | Email | Password |
 |---|---|---|---|
-| Admin (moderator) | shown as *PINPOINT Moderator* | `admin@pinpoint.local` | `Admin1234!` |
+| Admin (moderator) | *PINPOINT Moderator* | `admin@pinpoint.local` | `Admin1234!` |
 | Demo resident | `alex_rivera` | `alex.rivera@example.com` | `Pinpoint1!` |
 | Demo resident | `sam.cruz` | `sam.cruz@example.com` | `Pinpoint1!` |
 
-Every sample report has a drawn picture captioned *Sample illustration*, and all ten offices on the leaderboard have resolutions in the last two weeks, so Week and Month show a full Top 10.
+**Officials (31 accounts, all with the password `Official1!`).** Each of the 27 barangays has a barangay captain account, and four city offices have one each. Officials log in on the same Log In screen and land on **Your tasks**.
 
-Change the admin password in `config/pinpoint.properties` **before** the first run of a real pilot. Set `seed.demo=false` to start with an empty map. Delete the `data/` folder to reset everything.
+| Kind | Shown as | Email |
+|---|---|---|
+| City office | Mayor · San Pedro | `mayor@pinpoint.local` |
+| City office | City Engineering Office | `engineering@pinpoint.local` |
+| City office | City Environment Office | `environment@pinpoint.local` |
+| City office | City Disaster Risk Office | `cdrrmo@pinpoint.local` |
+| Barangay captain | Captain · Bagong Silang | `captain.bagongsilang@pinpoint.local` |
+| Barangay captain | Captain · Calendola | `captain.calendola@pinpoint.local` |
+| Barangay captain | Captain · Chrysanthemum | `captain.chrysanthemum@pinpoint.local` |
+| Barangay captain | Captain · Cuyab | `captain.cuyab@pinpoint.local` |
+| Barangay captain | Captain · Estrella | `captain.estrella@pinpoint.local` |
+| Barangay captain | Captain · Fatima | `captain.fatima@pinpoint.local` |
+| Barangay captain | Captain · G.S.I.S. | `captain.gsis@pinpoint.local` |
+| Barangay captain | Captain · Landayan | `captain.landayan@pinpoint.local` |
+| Barangay captain | Captain · Langgam | `captain.langgam@pinpoint.local` |
+| Barangay captain | Captain · Laram | `captain.laram@pinpoint.local` |
+| Barangay captain | Captain · Magsaysay | `captain.magsaysay@pinpoint.local` |
+| Barangay captain | Captain · Maharlika | `captain.maharlika@pinpoint.local` |
+| Barangay captain | Captain · Narra | `captain.narra@pinpoint.local` |
+| Barangay captain | Captain · Nueva | `captain.nueva@pinpoint.local` |
+| Barangay captain | Captain · Pacita 1 | `captain.pacita1@pinpoint.local` |
+| Barangay captain | Captain · Pacita 2 | `captain.pacita2@pinpoint.local` |
+| Barangay captain | Captain · Poblacion | `captain.poblacion@pinpoint.local` |
+| Barangay captain | Captain · Riverside | `captain.riverside@pinpoint.local` |
+| Barangay captain | Captain · Rosario | `captain.rosario@pinpoint.local` |
+| Barangay captain | Captain · Sampaguita Village | `captain.sampaguitavillage@pinpoint.local` |
+| Barangay captain | Captain · San Antonio | `captain.sanantonio@pinpoint.local` |
+| Barangay captain | Captain · San Lorenzo Ruiz | `captain.sanlorenzoruiz@pinpoint.local` |
+| Barangay captain | Captain · San Roque | `captain.sanroque@pinpoint.local` |
+| Barangay captain | Captain · San Vicente | `captain.sanvicente@pinpoint.local` |
+| Barangay captain | Captain · Santo Niño | `captain.santonino@pinpoint.local` |
+| Barangay captain | Captain · United Bayanihan | `captain.unitedbayanihan@pinpoint.local` |
+| Barangay captain | Captain · United Better Living | `captain.unitedbetterliving@pinpoint.local` |
+
+Good accounts to try the whole flow with the demo data: **`captain.pacita1@pinpoint.local`** has a proof waiting for the admin, **`captain.pacita2@pinpoint.local`** has a new task to start, and **`captain.poblacion@pinpoint.local`** has a proof the admin sent back.
+
+Every sample report has a drawn picture captioned *Sample illustration*; resolved samples also have an *after repair* illustration as the official's proof.
+
+> **Before a real pilot,** change `admin.password` and `official.password` in `config/pinpoint.properties` *before the first run*, then have each official set their own password with *Forgot password* on the Log In screen. Set `seed.demo=false` to start with an empty map. Delete the `data/` folder to reset everything.
 
 ### Password recovery codes
 
@@ -57,9 +99,9 @@ PINPOINT/
 │   ├── config/AppConfig.java
 │   ├── http/                        Router, Request, sessions, static files
 │   ├── api/                         Api.java (all endpoints) + Views.java (JSON output)
-│   ├── service/                     business rules, one class per module
+│   ├── service/                     business rules, one class per module (OfficialService: officials' tasks and proof)
 │   ├── model/                       User, Report, Comment, Reaction, Notification, Official …
-│   ├── db/                          Database.java (storage) + DemoSeeder.java
+│   ├── db/                          Database.java (storage), DemoSeeder.java, OfficialDirectory.java (official accounts)
 │   └── util/Json.java               JSON reader/writer
 ├── web/                             front end served by the Java server
 │   ├── index.html
@@ -86,6 +128,9 @@ PINPOINT/
 | F. Accountability Leaderboard: Top 10, badges, Day/Week/Month | `LeaderboardService` | `views/leaderboard.js` |
 | G. User Account Dashboard: Inbox, My Reports, Settings (language, appearance), Log Out | `NotificationService`, `/api/account/*` | `views/account.js` |
 | H. Verification Protocol: eligibility check, image checks, reject with reason, block submissions, notify | `AdminService.eligibility()`, `decide()` | `views/admin.js` |
+| H. Report process after verification: assign officials, check proof, resolved / not resolved | `AdminService.assign()`, `reviewProof()`, `markNotResolved()` | `views/admin.js` (`assignView`, `proofReviewView`, `notResolvedView`) |
+| Officials: tasks, start work, upload proof | `OfficialService`, `/api/official/*` | `views/official.js` |
+| Admin modules: Reports, User management, Activity log | `AdminService.summary()`, `users()`, `activity()` | `views/admin.js` (`adminView`, `usersView`, `activityView`) |
 | I. Modification & Data Handling: owner/admin only, edit → pending, admin edit/status, soft delete | `ReportService.update()`, `delete()`, `AdminService.edit()`, `remove()` | `views/report.js`, `views/admin.js` |
 | J. PINPOINT Database | `db/Database.java` | — |
 | Core: Public Accountability Tracker (aging counter) | `service/Hazard.java` | day counter and timeline in `views/report.js` |
@@ -100,13 +145,30 @@ PINPOINT/
 - **Error messages name the field:** *"Please enter your report title."*, *"Please enter a valid street."* (text made only of symbols is refused), *"Please choose a hazard type."*, *"Please enter the correct verification code."*, *"Please enter a hazard, location, or report ID before searching."*
 - **Language:** English screens are fully English and Filipino screens fully Filipino. The language picked on Start carries into registration and login. Inbox messages and timeline updates are shown in the reader's current language; what people typed (titles, descriptions, comments, reasons) is shown as written.
 - **Password recovery:** 6-digit code, sent by email when SMTP is configured, expires in 10 minutes, 5 tries, single use; resetting ends all sessions.
-- **Hazard colours:** red = *Long unresolved* (open 7+ days, configurable), amber = *In progress* (open < 7 days or marked in progress), green = *Resolved*. Aging starts when a report is first submitted and stops when it is resolved.
+- **Four pin colours:** 🔴 red = *Long unresolved* (not fixed **8 days or more** after it was reported; `aging.long.unresolved.days`), 🟠 orange = *Unresolved* (verified, nobody working on it yet, under 8 days), 🟡 yellow = *In progress* (an official is working on it or has sent proof, at any age), 🟢 green = *Resolved* (the admin approved the official's proof). Aging starts when a report is first submitted and stops when it is resolved. The map legend, the "Your area at a glance" counts and the chips all use these four.
+- **Report process (Admin Mode › Reports):** *Pending → Verified → In progress → Resolved* or *Not resolved*, plus *Not admitted* and *Deleted*, each with its own tab, count and next action:
+  1. **Pending:** the admin verifies (photo + image checks) or rejects with a reason.
+  2. **Verified:** published on the map and feed. If the resident tagged nobody, the captain of the report's barangay is tagged automatically and told in their inbox.
+  3. **In progress:** the admin assigns one or more officials (*Assign & start*), or a tagged official taps *Start work*. The pin turns yellow and the reporter is notified.
+  4. The official fixes the hazard and **uploads a photo as proof** with a note on what was done. The admin gets an inbox message, and the report is listed first under In progress with *Proof sent*.
+  5. **Resolved:** the admin compares the report photo with the proof, ticks three checks (same place, clearly fixed, clear photo) and approves. The report turns green, the official is credited on the leaderboard, and the reporter and the official are notified.
+  6. **Not resolved:** the admin declines the proof with a reason, or reopens a resolved report whose hazard came back. The official and the reporter see the reason, and the official can send a new photo.
+  7. **Delete** is available at every stage (soft delete, with a reason).
+- **Officials' screens:** officials have their own navigation (*Tasks, Home, Leaderboard, Feed, Account*) and no Drop Pin. *Your tasks* has tabs *To do, Working on it, For review, Not resolved, Resolved* with counts, and opens on the first tab that needs them. Each task shows the report, its photo, the state, *Start work* and *Upload proof*, and the history of proofs with the admin's answers. Proof photos stay private (official and admin only) until they are approved; then they appear on the report as **Before / After**.
+- **Tagging the barangay captain:** on Drop Pin, once the pin fills in the barangay (or the resident picks it), that barangay's captain is tagged automatically with a note *"Captain · X is tagged for Brgy. X, based on your pin"*. Changing the barangay swaps the captain; the resident can remove the tag or add city offices and other captains. The tag picker lists the suggested captain first, then city offices and all captains, with a filter.
+- **Resolved issues in the feed:** a report moves back to the top of the feed when it is resolved, with the *Before / After* photos and *"Resolved by … · date"*.
+- **View-only map for admins and officials:** they see the same four-colour map, legend and feed but cannot drop pins (the server refuses it too). Admins can moderate the feed straight from each card (*Edit*, *Remove from feed*).
 - **Verification:** new and edited reports are *Pending* and hidden from the public until an admin approves them. A report can only be verified with a photo, after the admin ticks all four image checks and the submitter is eligible (not suspended, fewer than 3 rejections). There is no "verify without the photo": a report whose photo fails the checks is rejected with a reason. The owner is notified either way.
 - **Deletion is a soft delete:** the report disappears from the map and feed but stays in the database with status *Deleted*, and the owner's inbox is updated.
+- **Admin Mode has three modules**, each its own page: **Reports** (the process above, with a dashboard of pending, proof to review, verified but not started, in progress, resolved and not resolved / long unresolved; search by report ID, hazard, place or username; **Export CSV** with stage, tagged officials and who resolved it; cells that look like spreadsheet formulas are neutralised), **User management** (All, Residents, Officials, Blocked; officials show their open and resolved tasks; block or unblock), and the **Activity log** (every admin action with the admin, the report or account and the reason, filtered by Reports, Resolution, Users or Leaderboard).
+- **Duplicates:** a new pin of the same hazard type within 60 m of an open report (pending, or verified and not yet resolved, from the last 60 days) asks *"Already reported here?"* and lists it, so the resident can react or comment instead or submit anyway. Someone else's report still in review is mentioned without its details. The same resident sending the same pin again within 10 minutes is refused. On review, the admin sees *Possible duplicates* and can *Reject as a duplicate* with the reason filled in.
+- **Feed filters:** *Recent* (default) keeps new and urgent reports on top; *Most reacted*; *Needs attention* lists the open reports with the fewest reactions and comments first; *Long unresolved*. Feed, Inbox and Admin Mode have a **Refresh** button and **pull to refresh** on touch screens; the map has a refresh button and a **legend** explaining the pin colours.
+- **Clear errors:** a description must be readable words (keyboard mashing such as *"hdodgdgdhdhjshskshsjshdhdk"* is refused with an example of a good one). Photos are checked for type, size, whether they open and a 200 × 200 minimum. Location errors say whether permission is off, the lookup timed out or location is unavailable. When the connection or the server fails, the form keeps what was typed and shows **Try again**; lists that cannot load show the reason and **Try again**.
+- **Drafts:** Drop Pin keeps an unsent report (pin, street, barangay, description, hazard type, tagged offices) on the device and restores it next time, with *Discard draft*. The photo is not kept and must be added again.
 - **Drop Pin:** the pin comes first: tap the map (with zoom buttons) or use the device location, and the **street and barangay fill in automatically** from OpenStreetMap; the resident can still correct them. Then description, hazard type (Pothole, Flooding, Broken streetlight, Garbage, Open manhole, Broken sidewalk, or **Other** with the hazard typed in), optional tagged officials, and a required photo. The title is the hazard type, or the typed hazard for *Other*.
 - **Report detail** has one back button at the bottom that names where it returns to (Feed, Map, My Reports, Inbox, Search, Leaderboard).
 - **Exit** on the Start screen ends on a *"You can close this tab"* screen. **Emergency hotlines** dial on phones; on a computer, clicking a number copies it.
-- **Leaderboard:** credits the official/office chosen when a report is marked *Resolved* (by default the first tagged official); Top 10 per Day/Week/Month. Rank 1 is labelled *Community leader*, the rest *Community responder*. Tapping an official lists their resolved and pending tagged reports.
+- **Leaderboard:** credits the official whose proof the admin approved; Top 10 per Day/Week/Month. Rank 1 is labelled *Community leader*, the rest *Community responder*. Tapping an official lists their resolved and pending tagged reports. **Admins moderate it:** on an official's page they can hide them from the public board with a reason (for example while credits are under review) and show them again; hidden officials are listed for admins under *Hidden from the board*, and both actions go to the Activity log.
 - **Your area at a glance** counts the public reports in the selected barangay (the barangay is read from each report's location text).
 
 ---
@@ -116,7 +178,8 @@ PINPOINT/
 - Passwords hashed with PBKDF2-HMAC-SHA256 (120,000 iterations, random salt).
 - Session cookie is `HttpOnly` + `SameSite=Lax`; state-changing requests must be JSON (blocks cross-site form posts).
 - Users' emails and addresses are never shown publicly; residents appear by their username and admins as *"PINPOINT Moderator"*.
-- Photos: only real JPG/PNG (checked by file signature), max 10 MB; **JPEG metadata such as GPS location is stripped on upload**. Pending photos are only visible to the owner and admins. A photo that shows faces, plates or personal data is grounds for rejection.
+- Photos: only real JPG/PNG (checked by file signature), max 10 MB; **JPEG metadata such as GPS location is stripped on upload**. Pending photos are only visible to the owner and admins. Proof photos are only visible to the official who sent them and admins until approved. A photo that shows faces, plates or personal data is grounds for rejection.
+- Roles are checked on the server for every request: only residents can drop pins, only the tagged or assigned official can work on a task, and only admins can verify, assign, approve proof or moderate. A blocked official cannot act on tasks.
 - **Address lookup** sends only the pin's coordinates to OpenStreetMap (through the PINPOINT server, so the resident's browser and identity are not exposed). The privacy text in the User Agreement says so.
 - **Outgoing TLS** (address lookup, SMTP) checks certificates and host names. On Windows it also trusts the certificates Windows trusts, so it works behind antivirus HTTPS scanning (such as Avast), which re-signs connections with a root that only Windows knows.
 - Profanity filter catches simple disguises (`g4go`, `p u t a n g i n a`).
@@ -131,7 +194,9 @@ PINPOINT/
 | `server.port` | 8080 | Web server port (or set the `PORT` environment variable) |
 | `map.center.lat` / `map.center.lng` | 14.3580 / 121.0480 | Approximate point in San Pedro, Laguna. **Replace with the exact pilot campus or barangay.** |
 | `map.zoom` | 15 | Starting zoom |
-| `aging.long.unresolved.days` | 7 | Days before a report turns red |
+| `aging.long.unresolved.days` | 8 | Days after which an open report turns red (*Long unresolved*); before that it is orange |
+| `admin.password` | `Admin1234!` | Password of the admin account created on first run |
+| `official.password` | `Official1!` | Password of the 31 official accounts created on first run. **Change it before a real pilot.** |
 | `service.radius.km` | 6 | Distance from the map centre beyond which the map shows "Outside service area" |
 | `reports.max.per.day` | 10 | Per-account submission limit |
 | `seed.demo` | true | Create sample data on first run |

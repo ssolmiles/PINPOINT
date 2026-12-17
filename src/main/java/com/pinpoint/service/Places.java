@@ -18,10 +18,23 @@ public final class Places {
 
     private Places() { }
 
-    /** The barangay named in a free-text address or location, or null. Longest names win ("Pacita 1" before "Pacita"). */
+    /**
+     * The barangay named in a free-text address or location, or null. Locations are saved as "street, Brgy. X", so
+     * the text after the last "Brgy." is read first: "Magsaysay St, Brgy. Pacita 1" is Pacita 1, not Magsaysay.
+     * Longest names win ("Pacita 1" before "Pacita").
+     */
     public static String barangayOf(String text) {
         if (text == null) return null;
-        String hay = text.toLowerCase(Locale.ROOT);
+        String lower = text.toLowerCase(Locale.ROOT);
+        int at = Math.max(lower.lastIndexOf("brgy."), lower.lastIndexOf("barangay "));
+        if (at >= 0) {
+            String named = longestIn(lower.substring(at));
+            if (named != null) return named;
+        }
+        return longestIn(lower);
+    }
+
+    private static String longestIn(String hay) {
         String best = null;
         for (String b : BARANGAYS) {
             if (hay.contains(b.toLowerCase(Locale.ROOT)) && (best == null || b.length() > best.length())) best = b;

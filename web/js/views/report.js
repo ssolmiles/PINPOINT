@@ -3,12 +3,15 @@
 import {
   html, raw, render, ic, get, post, put, del, $, toast, toastError, showFormError, clearFormErrors, busy,
   confirmDialog, openSheet, notice, levelChip, chip, ago, dateTime, shortDate, days, readPhoto, currentPosition,
+  ApiError, loadFailed,
 } from '../core.js';
 import { t } from '../i18n.js';
 import { createMap } from '../map.js';
 import {
   state, go, topbar, wireBack, bottomNav, photo, reactionCount, taggedNames, placeFields, catLabel, backTo, updateText,
+  beforeAfter, homeHash,
 } from './shared.js';
+import { proofItem } from './official.js';
 
 // ---------------------------------------------------------------- reactions & comments (shared with the feed)
 
@@ -71,14 +74,16 @@ function timeline(r) {
     [t('tlSubmitted'), true, dateTime(r.createdAt)],
     [t('tlReview'), r.verifiedAt > 0, r.verifiedAt ? `${t('verified')} · ${shortDate(r.verifiedAt)}` : t('tlForAssessment')],
     [t('inProgress'), prog, prog ? shortDate(kindAt(r, 'PROGRESS') || r.updatedAt) : t('tlAwaiting')],
-    [t('resolved'), r.progress === 'RESOLVED', r.resolvedAt ? `${shortDate(r.resolvedAt)}${r.resolvedBy ? ' · ' + r.resolvedBy.name : ''}` : t('tlNotYet')],
+    [r.progress === 'NOT_RESOLVED' ? t('notResolved') : t('resolved'), r.progress === 'RESOLVED',
+      r.resolvedAt ? `${shortDate(r.resolvedAt)}${r.resolvedBy ? ' · ' + r.resolvedBy.name : ''}`
+        : r.proofWaiting ? t('tlProofReview') : r.progress === 'NOT_RESOLVED' ? t('tlProofDeclined') : t('tlNotYet')],
   ];
   return html`<ul class="timeline">${steps.map(([label, done, meta]) => html`<li class="${done ? 'done' : ''}"><span>${label}</span><span>${meta}</span></li>`)}</ul>`;
 }
 
 /** "Latest update" card (design 40): the newest progress note with the verification history underneath. */
 function latestUpdate(r) {
-  const u = [...r.updates].reverse().find((x) => ['PROGRESS', 'RESOLVED', 'EDITED'].includes(x.kind));
+  const u = [...r.updates].reverse().find((x) => ['PROGRESS', 'RESOLVED', 'EDITED', 'PROOF', 'NOT_RESOLVED'].includes(x.kind));
   if (!u) return '';
   return html`<section class="card update-card mt-lg">
     <div class="when">${t('latestUpdate')} · ${dateTime(u.at)}</div>
@@ -111,20 +116,29 @@ function ownerLinks(r) {
   </div>`;
 }
 
+/** Proof photos this viewer may see: approved ones for everyone; the admin and the official also see the rest. */
+function proofBlock(r) {
+  const list = [...(r.proofs || [])].reverse();
+  if (!list.length) return '';
+  return html`<h2 class="block-title">${t('proofOfRepair')}</h2><div class="list">${list.map(proofItem)}</div>`;
+}
+
 function verifiedBody(r) {
   const long = r.level === 'LONG_UNRESOLVED';
   return html`
-    ${photo(r, 'xl')}
+    ${r.afterPhotoUrl ? beforeAfter(r, 'xl') : photo(r, 'xl')}
     <h1 class="title">${r.title}</h1>
     <div class="loc">${ic('pin', 16)}<span>${r.locationText}</span></div>
     <div class="detail-chips">${levelChip(r)}
       <span class="days-chip ${long ? '' : 'neutral'}">${ic('clock', 16)}${days(r.ageDays)}</span></div>
+    ${r.notResolvedReason ? html`<div class="mt">${notice(t('notResolvedWhy', { reason: r.notResolvedReason }))}</div>` : ''}
     <h2 class="block-title">${t('whatReported')}</h2>
     <p class="body-text">${r.description}</p>
     ${r.tagged.length ? html`<div class="box"><p class="caps">${t('taggedOfficials')}</p><div class="val">${taggedNames(r)}</div></div>` : ''}
     <h2 class="block-title">${t('reportTimeline')}</h2>
     ${timeline(r)}
     ${latestUpdate(r)}
+    ${proofBlock(r)}
     <div class="actions-row" style="margin-top:16px">
       <button class="act" type="button" id="react" aria-pressed="${r.myReactions.length > 0}">${ic('heart', 18, 'class="heart"')}<span>${t('reactN', { n: reactionCount(r) })}</span></button>
       <button class="act" type="button" id="comments">${ic('message', 18, 'class="bubble"')}<span>${t('commentN', { n: r.commentCount })}</span></button>
@@ -177,13 +191,31 @@ function deletedBody(r) {
     </section>`;
 }
 
+/** Admin Mode's next step for this report, by where it is in the flow. */
+function adminActions(r) {
+  if (!state.user.isAdmin) return '';
+  const btn = (href, key, cls = 'btn-primary') => html`<a class="btn ${cls}" href="${href}">${t(key)}</a>`;
+  switch (r.stage) {
+    case 'PENDING': return btn(`#/admin/review/${r.id}`, 'reviewReport');
+    case 'VERIFIED': return btn(`#/admin/assign/${r.id}`, 'assignStart');
+    case 'IN_PROGRESS': return r.proofWaiting ? btn(`#/admin/proof/${r.id}`, 'reviewProof')
+      : html`${btn(`#/admin/assign/${r.id}`, 'assignMore', 'btn-secondary')}${btn(`#/admin/not-resolved/${r.id}`, 'markNotResolved', 'btn-secondary')}`;
+    case 'RESOLVED': return btn(`#/admin/not-resolved/${r.id}`, 'reopenNotResolved', 'btn-secondary');
+    case 'NOT_RESOLVED': return btn(`#/admin/assign/${r.id}`, 'assignMore', 'btn-secondary');
+    default: return '';
+  }
+}
+
 export async function reportView(root, { params, query }) {
   let r;
   try {
     r = (await get(`/api/reports/${params.id}`)).report;
-  } catch {
-    render(root, html`<main class="page">${topbar()}<div class="empty"><h1 class="h17">${t('notFound')}</h1></div>${bottomNav('')}</main>`);
+  } catch (err) {
+    render(root, html`<main class="page">${topbar()}<div id="failed">${err instanceof ApiError && err.status === 404
+      ? html`<div class="empty"><h1 class="h17">${t('notFound')}</h1></div>` : ''}</div>${bottomNav('')}</main>`);
     wireBack(root);
+    // Offline or a server problem is not "not found": say so and offer to load it again.
+    if (!(err instanceof ApiError && err.status === 404)) loadFailed($('#failed', root), err, () => reportView(root, { params, query }));
     return;
   }
   // One way back (QA): the bottom button names the screen the report was opened from.
@@ -193,7 +225,8 @@ export async function reportView(root, { params, query }) {
   render(root, html`<main class="page detail">
     ${topbar(null)}<div class="detail-body">${body}</div>
     <div class="btn-stack mt-lg">
-      ${state.user.isAdmin && r.status === 'PENDING' ? html`<a class="btn btn-primary" href="#/admin/review/${r.id}">${t('reviewReport')}</a>` : ''}
+      ${adminActions(r)}
+      ${r.assignedToMe ? html`<a class="btn btn-primary" href="#/task/${r.id}">${t('openTask')}</a>` : ''}
       <button class="btn btn-secondary" type="button" data-back="${back.href}">${back.label}</button>
     </div>
     ${ownerLinks(r)}
@@ -294,24 +327,73 @@ function placementSheet(start, onConfirm) {
       const here = await currentPosition();
       map.focus(here.lat, here.lng, 18);
       pick(here);
-    } catch { toast(t('locationFailed'), 'error'); }
+    } catch (err) { toast(err.message || t('locationFailed'), 'error'); }
   }));
   $('#confirm', sheet).addEventListener('click', () => { onConfirm(point); close(); });
 }
 
-/** "Tag an official" sheet: pick any number of offices from the list. */
-async function officialsSheet(selected, onDone) {
+/**
+ * Before a new pin is sent: open reports of the same hazard within a few metres (QA: duplicate reports).
+ * Resolves true to submit anyway, false to stop. Someone else's report still in review shows no details.
+ */
+const dupChip = (s) => (s.status === 'VERIFIED' ? chip('green', t('verified'), 'sm') : chip('pending', t('pending'), 'sm'));
+function duplicateSheet(similar) {
+  return new Promise((resolve) => {
+    let answer = false;
+    const { sheet, close } = openSheet(html`
+      <div class="sheet-head"><h2>${t('dupTitle')}</h2>
+        <button class="close" type="button" data-close aria-label="${t('close')}">${ic('x', 24)}</button></div>
+      <p class="small muted" style="margin:8px 0 12px">${t('dupLead', { n: similar.length })}</p>
+      <div class="list">${similar.map((s) => (s.id
+        ? html`<a class="option dup" href="#/report/${s.id}?from=${s.mine ? 'mine' : 'map'}" data-close>
+            <span class="grow"><strong>#${s.code} · ${s.title}</strong><small>${s.locationText}</small>
+            <small>${t('metersAway', { n: s.meters })}${s.mine ? ' · ' + t('yourReport') : ''}</small></span>${dupChip(s)}</a>`
+        : html`<div class="option dup"><span class="grow"><strong>${t('dupPrivate')}</strong>
+            <small>${t('metersAway', { n: s.meters })}</small></span>${dupChip(s)}</div>`))}</div>
+      <p class="fine" style="margin-top:12px">${t('dupHint')}</p>
+      <div class="btn-stack mt">
+        <button class="btn btn-primary" type="button" id="dup-send">${t('dupSubmitAnyway')}</button>
+        <button class="btn btn-secondary" type="button" data-close>${t('cancel')}</button>
+      </div>`, { label: t('dupTitle'), onClose: () => resolve(answer) });
+    $('#dup-send', sheet).addEventListener('click', () => { answer = true; close(); });
+  });
+}
+
+/** Drop Pin drafts (QA suggestion): what was typed is kept on this device until it is sent or discarded. */
+const draftKey = () => 'pp-draft-' + state.user.id;
+function readDraft() {
+  try { return JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch { return null; }
+}
+const clearDraft = () => localStorage.removeItem(draftKey());
+
+/**
+ * "Tag an official" sheet: the captain of the pinned barangay first, then the city offices and the other captains,
+ * with a filter for the long list.
+ */
+async function officialsSheet(selected, barangay, onDone) {
   let officials;
   try { officials = (await get('/api/officials')).officials; } catch (err) { toastError(err); return; }
   const chosen = new Set(selected);
+  const captain = officials.find((o) => o.barangay && o.barangay === barangay);
+  const option = (o, note = '') => html`<button class="option" type="button" data-id="${o.id}" data-name="${o.name.toLowerCase()}" aria-pressed="${chosen.has(o.id)}">
+      <span class="grow">${o.name}<small>${note || o.position}</small></span>
+      <span class="box-ico">${ic(chosen.has(o.id) ? 'check' : 'plus', 20)}</span></button>`;
   const { sheet, close } = openSheet(html`
     <div class="sheet-head"><h2>${t('tagOfficial')}</h2>
       <button class="close" type="button" data-close aria-label="${t('close')}">${ic('x', 24)}</button></div>
     <p class="small muted" style="margin:8px 0 8px">${t('tagOfficialLead')}</p>
-    <div id="o-list">${officials.map((o) => html`<button class="option" type="button" data-id="${o.id}" aria-pressed="${chosen.has(o.id)}">
-      <span class="grow">${o.name}<small>${o.position}</small></span>
-      <span class="box-ico">${ic(chosen.has(o.id) ? 'check' : 'plus', 20)}</span></button>`)}</div>
+    <label class="sr-only" for="o-filter">${t('filterOfficialsPh')}</label>
+    <input class="input" id="o-filter" type="search" placeholder="${t('filterOfficialsPh')}" autocomplete="off" style="margin-bottom:8px">
+    <div id="o-list">
+      ${captain ? html`<p class="caps">${t('suggestedForBrgy', { brgy: barangay })}</p>${option(captain, t('captainOfBrgy', { brgy: barangay }))}` : ''}
+      <p class="caps">${t('cityOffices')}</p>${officials.filter((o) => !o.barangay).map((o) => option(o))}
+      <p class="caps">${t('barangayCaptains')}</p>${officials.filter((o) => o.barangay && o !== captain).map((o) => option(o))}
+    </div>
     <button class="btn btn-primary mt-lg" type="button" id="done">${t('done')}</button>`, { label: t('tagOfficial') });
+  $('#o-filter', sheet).addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    sheet.querySelectorAll('#o-list [data-name]').forEach((b) => { b.hidden = q && !b.dataset.name.includes(q); });
+  });
   $('#o-list', sheet).addEventListener('click', (e) => {
     const b = e.target.closest('[data-id]');
     if (!b) return;
@@ -329,14 +411,18 @@ async function officialsSheet(selected, onDone) {
 export async function reportFormView(root, { params }) {
   const cfg = state.config;
   const editing = Boolean(params.id);
+  // Admins and officials see the map in view mode: only residents drop pins.
+  if (!editing && !state.user.isResident) { toast(t('viewOnlyDrop')); go(homeHash()); return; }
   let existing = null;
   if (editing) {
     try { existing = (await get(`/api/reports/${params.id}`)).report; } catch (err) { toastError(err); go('#/map'); return; }
     if (!existing.canEdit) { go(`#/report/${params.id}`); return; }
   }
-  let point = existing ? { lat: existing.lat, lng: existing.lng } : null;
-  let category = existing?.category || null;
-  let tagged = existing?.tagged || [];
+  // A new pin picks up where an unsent one stopped (the photo is not kept: it is too large to store).
+  const draft = editing ? null : readDraft();
+  let point = existing ? { lat: existing.lat, lng: existing.lng } : draft?.point || null;
+  let category = existing?.category || draft?.category || null;
+  let tagged = existing?.tagged || draft?.tagged || [];
   let photoData = null;
   let photoState = existing?.photoUrl ? { kind: 'existing' } : { kind: 'empty' };
 
@@ -345,6 +431,8 @@ export async function reportFormView(root, { params }) {
     <form novalidate id="report-form">
       <h1 class="title">${editing ? t('editTitle') : t('dropTitle')}</h1>
       <p class="subtitle" style="margin:2px 0 14px">${t('dropLead')}</p>
+      ${draft ? html`<p class="draft-note" id="draft-note">${ic('file', 16)}<span class="grow">${t('draftRestored', { when: ago(draft.at) })}</span>
+        <button class="link small" type="button" id="discard-draft">${t('discardDraft')}</button></p>` : ''}
       <span data-msg hidden></span>
       <div class="field" data-field="location">
         <span class="label">${t('location')}</span>
@@ -352,10 +440,10 @@ export async function reportFormView(root, { params }) {
           <span class="grow" id="place-hint">${point ? t('pinPlaced') : t('pinNotPlacedAuto')}</span>${ic('chevron', 18)}</button>
         <div class="hint" id="fill-note" aria-live="polite"></div>
       </div>
-      ${placeFields({ label: t('streetAndBarangay'), street: existing?.street || '', barangay: existing?.barangay || state.user.barangay || '', streetPh: t('locationPh') })}
+      ${placeFields({ label: t('streetAndBarangay'), street: existing?.street || draft?.street || '', barangay: existing?.barangay || draft?.barangay || state.user.barangay || '', streetPh: t('locationPh') })}
       <div class="field" data-field="description">
         <label class="label" for="description">${t('description')}</label>
-        <textarea class="textarea" id="description" name="description" maxlength="${cfg.limits.description}" placeholder="${t('descriptionPh')}">${existing?.description || ''}</textarea>
+        <textarea class="textarea" id="description" name="description" maxlength="${cfg.limits.description}" placeholder="${t('descriptionPh')}">${existing?.description || draft?.description || ''}</textarea>
       </div>
       <div class="field" data-field="category">
         <span class="label" id="cat-label">${t('hazardType')}</span>
@@ -364,11 +452,12 @@ export async function reportFormView(root, { params }) {
         <div data-field="customHazard" id="custom-wrap" style="margin-top:10px" ${category === 'OTHER' ? '' : 'hidden'}>
           <label class="sr-only" for="customHazard">${t('customHazard')}</label>
           <input class="input" id="customHazard" name="customHazard" maxlength="${cfg.limits.title}" placeholder="${t('customHazardPh')}"
-            value="${category === 'OTHER' ? existing.title : ''}">
+            value="${category === 'OTHER' ? (existing ? existing.title : draft?.customHazard || '') : ''}">
         </div>
       </div>
       <div class="field" data-field="officials">
         <button class="row-btn" type="button" id="tag"><span class="grow ellipsis" id="tag-label"></span><span class="muted">${t('optional')}</span>${ic('chevron', 18)}</button>
+        <div class="hint" id="captain-note" aria-live="polite"></div>
       </div>
       <div class="field" data-field="photo">
         <div class="label-row"><span class="label">${editing ? t('replacePhoto') : t('photo')}</span><span class="hint">${t('photoRule')}</span></div>
@@ -383,8 +472,44 @@ export async function reportFormView(root, { params }) {
   wireBack(root);
 
   const form = $('#report-form', root);
+  function saveDraft() {
+    if (editing) return;
+    const f = form.elements;
+    const d = { at: Date.now(), point, category, tagged, street: f.street.value, barangay: f.barangay.value,
+      description: f.description.value, customHazard: f.customHazard.value };
+    const empty = !point && !category && !tagged.length && !d.street.trim() && !d.description.trim() && !d.customHazard.trim();
+    try { if (empty) clearDraft(); else localStorage.setItem(draftKey(), JSON.stringify(d)); } catch { /* storage full or off */ }
+  }
+  form.addEventListener('input', saveDraft);
+  form.addEventListener('change', saveDraft);
+  form.addEventListener('click', () => setTimeout(saveDraft));   // hazard chips
+  $('#discard-draft', root)?.addEventListener('click', () => { clearDraft(); reportFormView(root, { params }); });
+  if (draft && point) $('#place-hint', root).textContent = t('pinPlaced');
   const drawTags = () => { $('#tag-label', root).textContent = tagged.length ? tagged.map((o) => o.name).join(' · ') : t('tagOfficial'); };
   drawTags();
+
+  // ---- tag the barangay captain of the pinned place (QA): added for the barangay picked or filled in from the pin,
+  // swapped when the barangay changes, and never forced back once the resident removes it.
+  let captains = [];
+  const captainsReady = get('/api/officials').then((d) => { captains = d.officials.filter((o) => o.barangay); }).catch(() => {});
+  let autoCaptain = null;
+  const declined = new Set();
+  function suggestCaptain() {
+    const b = form.elements.barangay.value;
+    const cap = captains.find((o) => o.barangay === b);
+    if (autoCaptain && autoCaptain.id !== cap?.id) {
+      tagged = tagged.filter((o) => o.id !== autoCaptain.id);
+      autoCaptain = null;
+    }
+    if (cap && !declined.has(cap.id) && !tagged.some((o) => o.id === cap.id)) {
+      tagged = [...tagged, { id: cap.id, name: cap.name, barangay: cap.barangay }];
+      autoCaptain = cap;
+    }
+    $('#captain-note', root).textContent = autoCaptain ? t('captainTagged', { name: autoCaptain.name, brgy: b }) : '';
+    drawTags();
+    saveDraft();
+  }
+  form.elements.barangay.addEventListener('change', suggestCaptain);
 
   // ---- location
   // Placing the pin fills in the street and barangay; the resident can still correct either.
@@ -405,10 +530,11 @@ export async function reportFormView(root, { params }) {
     note.textContent = !place.inArea ? t('placeOutside')
       : place.street && place.barangay ? t('fillDone') : t('fillPartial');
     clearFormErrors(form);
+    if (place.barangay) { await captainsReady; suggestCaptain(); }
   }
   const openPlacement = () => placementSheet(
     point ? { ...point, picked: true } : { lat: cfg.map.lat, lng: cfg.map.lng },
-    (p) => { point = p; $('#place-hint', root).textContent = t('pinPlaced'); clearFormErrors(form); fillFrom(p); });
+    (p) => { point = p; $('#place-hint', root).textContent = t('pinPlaced'); clearFormErrors(form); saveDraft(); fillFrom(p); });
   $('#place', root).addEventListener('click', openPlacement);
 
   // ---- hazard type chips (single choice)
@@ -424,7 +550,16 @@ export async function reportFormView(root, { params }) {
     clearFormErrors(form);
   }));
 
-  $('#tag', root).addEventListener('click', () => officialsSheet(tagged.map((o) => o.id), (list) => { tagged = list; drawTags(); }));
+  $('#tag', root).addEventListener('click', () => officialsSheet(tagged.map((o) => o.id), form.elements.barangay.value, (list) => {
+    if (autoCaptain && !list.some((o) => o.id === autoCaptain.id)) {
+      declined.add(autoCaptain.id);
+      autoCaptain = null;
+      $('#captain-note', root).textContent = '';
+    }
+    tagged = list;
+    drawTags();
+    saveDraft();
+  }));
 
   // ---- photo: empty -> uploading -> uploaded, or invalid
   const box = $('#photo-box', root);
@@ -501,7 +636,17 @@ export async function reportFormView(root, { params }) {
           toast(t('saved'));
           go(`#/report/${params.id}`);
         } else {
-          go(`#/submitted/${(await post('/api/reports', body)).report.id}`);
+          // The server checks the form first; only a valid report can come back as "already reported here?".
+          let created;
+          try {
+            created = await post('/api/reports', body);
+          } catch (err) {
+            if (err.code !== 'POSSIBLE_DUPLICATE') throw err;
+            if (!(await duplicateSheet(err.error.details || []))) return;
+            created = await post('/api/reports', { ...body, confirmDuplicate: true });
+          }
+          clearDraft();
+          go(`#/submitted/${created.report.id}`);
         }
       } catch (err) { showFormError(form, err); }
     });

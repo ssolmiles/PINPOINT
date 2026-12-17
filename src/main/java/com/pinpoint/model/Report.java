@@ -33,14 +33,29 @@ public class Report {
     public List<Long> taggedOfficialIds = new ArrayList<>();   // "Tag an official" on Drop Pin
     public List<ReportUpdate> updates = new ArrayList<>();
     public List<NewsLink> newsLinks = new ArrayList<>();
+    public List<Proof> proofs = new ArrayList<>();             // officials' proof photos, oldest first
 
     public boolean isPublic() { return status == ReportStatus.VERIFIED; }
+
+    /** The proof waiting for the admin, if any. */
+    public Proof waitingProof() {
+        for (Proof p : proofs) if (p.status == Proof.Status.SUBMITTED) return p;
+        return null;
+    }
+
+    /** The approved proof behind a resolved report, if any (older demo data may have none). */
+    public Proof approvedProof() {
+        for (int i = proofs.size() - 1; i >= 0; i--) if (proofs.get(i).status == Proof.Status.APPROVED) return proofs.get(i);
+        return null;
+    }
 
     public Map<String, Object> toMap() {
         List<Object> ups = new ArrayList<>();
         for (ReportUpdate u : updates) ups.add(u.toMap());
         List<Object> links = new ArrayList<>();
         for (NewsLink n : newsLinks) links.add(n.toMap());
+        List<Object> proofList = new ArrayList<>();
+        for (Proof p : proofs) proofList.add(p.toMap());
         return Json.obj(
                 "id", id, "code", code, "ownerId", ownerId, "category", category,
                 "title", title, "description", description, "locationText", locationText,
@@ -50,7 +65,7 @@ public class Report {
                 "resolvedAt", resolvedAt, "resolvedByOfficialId", resolvedByOfficialId,
                 "rejectReason", rejectReason, "deletedAt", deletedAt, "sample", sample, "views", views,
                 "taggedOfficialIds", taggedOfficialIds,
-                "updates", ups, "newsLinks", links);
+                "updates", ups, "newsLinks", links, "proofs", proofList);
     }
 
     public static Report fromMap(Map<String, Object> m) {
@@ -83,6 +98,7 @@ public class Report {
         }
         for (Map<String, Object> u : Json.list(m, "updates")) r.updates.add(ReportUpdate.fromMap(u));
         for (Map<String, Object> n : Json.list(m, "newsLinks")) r.newsLinks.add(NewsLink.fromMap(n));
+        for (Map<String, Object> p : Json.list(m, "proofs")) r.proofs.add(Proof.fromMap(p));
         return r;
     }
 }

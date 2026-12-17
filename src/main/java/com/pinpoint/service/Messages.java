@@ -44,6 +44,33 @@ public final class Messages {
             Map.entry("comment", new String[] {
                     "{user} commented on your report {code}: \"{text}\"",
                     "Nagkomento si {user} sa iyong report {code}: \"{text}\""}),
+            Map.entry("resolvedProof", new String[] {
+                    "{official} fixed your report {code}. The admin checked the proof photo, and it is now resolved.",
+                    "Inayos ng {official} ang iyong report {code}. Nasuri ng admin ang larawang patunay, at resolved na ito."}),
+            Map.entry("notResolved", new String[] {
+                    "Your report {code} is not resolved yet: {reason}",
+                    "Hindi pa naaayos ang iyong report {code}: {reason}"}),
+            Map.entry("workStarted", new String[] {
+                    "{official} started work on your report {code}.",
+                    "Sinimulan na ng {official} ang pag-aayos sa iyong report {code}."}),
+            Map.entry("taggedVerified", new String[] {
+                    "A verified report was tagged to you: {code} ({title}). Open Tasks to start work.",
+                    "May na-verify na report na naka-tag sa iyo: {code} ({title}). Buksan ang Mga Gawain para simulan."}),
+            Map.entry("assigned", new String[] {
+                    "The PINPOINT admin assigned report {code} ({title}) to you.",
+                    "Itinalaga sa iyo ng PINPOINT admin ang report {code} ({title})."}),
+            Map.entry("proofSubmitted", new String[] {
+                    "{official} sent proof that report {code} is fixed. Please review it.",
+                    "Nagpadala ang {official} ng patunay na naayos na ang report {code}. Pakisuri ito."}),
+            Map.entry("proofApproved", new String[] {
+                    "Your proof for report {code} was approved. The report is now resolved and counts on the leaderboard.",
+                    "Tinanggap ang iyong patunay para sa report {code}. Resolved na ito at bilang na sa leaderboard."}),
+            Map.entry("proofDeclined", new String[] {
+                    "Your proof for report {code} was not accepted: {reason} Please fix it and send a new photo.",
+                    "Hindi tinanggap ang iyong patunay para sa report {code}: {reason} Pakiayos at magpadala ng bagong larawan."}),
+            Map.entry("reopenedNotResolved", new String[] {
+                    "Report {code} was reopened as not resolved: {reason} Please check it and send new proof.",
+                    "Binuksan ulit ang report {code} bilang hindi pa naaayos: {reason} Pakisuri at magpadala ng bagong patunay."}),
             Map.entry("news", new String[] {
                     "{user} shared a news link on your report {code}.",
                     "Nagbahagi si {user} ng news link sa iyong report {code}."}));

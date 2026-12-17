@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** A registered PINPOINT account (citizen or admin). Plain data holder persisted to the database file. */
+/** A registered PINPOINT account (resident, admin or official). Plain data holder persisted to the database file. */
 public class User {
     public long id;
     public String email;
@@ -22,8 +22,13 @@ public class User {
     public List<String> recentSearches = new ArrayList<>();
     /** Previous password hashes (salt:hash), newest first; never stores plaintext. */
     public List<String> previousPasswords = new ArrayList<>();
+    /** For OFFICIAL accounts: the captain or office this account acts for. */
+    public Long officialId;
 
     public boolean isAdmin() { return role == Role.ADMIN; }
+    public boolean isOfficial() { return role == Role.OFFICIAL && officialId != null; }
+    /** Only residents drop pins; admins and officials see the map in view mode. */
+    public boolean isResident() { return role == Role.USER; }
 
     /** Public name: the username chosen at registration (older accounts fall back to the email's first part). */
     public String publicName() {
@@ -35,6 +40,7 @@ public class User {
     /** Account name built from the email: "alex.rivera@…" becomes "Alex Rivera". Shown to its owner and to admins only. */
     public String fullName() {
         if (isAdmin()) return "PINPOINT Moderator";
+        if (role == Role.OFFICIAL && username != null) return username;
         StringBuilder out = new StringBuilder();
         for (String part : email.substring(0, email.indexOf('@')).split("[._\\-+\\d]+")) {
             if (part.isEmpty()) continue;
@@ -50,7 +56,7 @@ public class User {
                 "passwordHash", passwordHash, "passwordSalt", passwordSalt,
                 "role", role, "language", language, "theme", theme,
                 "createdAt", createdAt, "suspended", suspended,
-                "recentSearches", recentSearches, "previousPasswords", previousPasswords);
+                "recentSearches", recentSearches, "previousPasswords", previousPasswords, "officialId", officialId);
     }
 
     public static User fromMap(Map<String, Object> m) {
@@ -68,6 +74,7 @@ public class User {
         u.suspended = Json.bool(m, "suspended", false);
         u.recentSearches = Json.strList(m, "recentSearches");
         u.previousPasswords = Json.strList(m, "previousPasswords");
+        u.officialId = m.get("officialId") instanceof Number n ? n.longValue() : null;
         return u;
     }
 }

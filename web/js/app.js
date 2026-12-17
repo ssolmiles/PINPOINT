@@ -1,7 +1,7 @@
 // PINPOINT front end: hash router, session bootstrap and screen registry.
 import { get, toast, render, html } from './core.js';
 import { t } from './i18n.js';
-import { state, go, applyTheme, applyLang } from './views/shared.js';
+import { state, go, applyTheme, applyLang, homeHash } from './views/shared.js';
 import { introView, welcomeView, startView, byeView } from './views/start.js';
 import { loginView, registerView, createdView, forgotView } from './views/auth.js';
 import { homeView } from './views/home.js';
@@ -9,12 +9,17 @@ import { reportView, reportFormView, submittedView } from './views/report.js';
 import { feedView, searchView } from './views/feed.js';
 import { leaderboardView, officialView } from './views/leaderboard.js';
 import { accountView, inboxView, inboxItemView, myReportsView, settingsView, logoutView } from './views/account.js';
-import { adminView, reviewView, rejectView, blockView, userReportsView, editView, deleteView, savedView } from './views/admin.js';
+import {
+  adminView, usersView, activityView, reviewView, rejectView, blockView, userReportsView, editView, deleteView, savedView,
+  assignView, proofReviewView, notResolvedView,
+} from './views/admin.js';
+import { tasksView, taskView, proofFormView } from './views/official.js';
 
 const GUEST = 0;   // only when signed out (signed-in users go to the map)
 const OPEN = 1;    // anyone
 const USER = 2;    // signed in
 const ADMIN = 3;   // signed-in admin
+const OFFICIAL = 4;   // signed-in barangay captain or city office
 
 const routes = [
   ['/intro/:n', introView, GUEST], ['/welcome', welcomeView, GUEST], ['/start', startView, GUEST],
@@ -29,6 +34,9 @@ const routes = [
   ['/admin', adminView, ADMIN], ['/admin/review/:id', reviewView, ADMIN], ['/admin/reject/:id', rejectView, ADMIN],
   ['/admin/block/:id', blockView, ADMIN], ['/admin/user/:id', userReportsView, ADMIN], ['/admin/edit/:id', editView, ADMIN],
   ['/admin/delete/:id', deleteView, ADMIN], ['/admin/saved', savedView, ADMIN],
+  ['/admin/users', usersView, ADMIN], ['/admin/activity', activityView, ADMIN], ['/admin/assign/:id', assignView, ADMIN],
+  ['/admin/proof/:id', proofReviewView, ADMIN], ['/admin/not-resolved/:id', notResolvedView, ADMIN],
+  ['/tasks', tasksView, OFFICIAL], ['/task/:id', taskView, OFFICIAL], ['/task/:id/proof', proofFormView, OFFICIAL],
 ].map(([pattern, view, access]) => ({ parts: pattern.split('/'), view, access }));
 
 function match(path) {
@@ -43,7 +51,7 @@ function match(path) {
   return null;
 }
 
-const landing = () => (state.user ? '#/map' : localStorage.getItem('pp-intro') ? '#/start' : '#/intro/1');
+const landing = () => (state.user ? homeHash() : localStorage.getItem('pp-intro') ? '#/start' : '#/intro/1');
 
 const app = document.getElementById('app');
 let cleanup = null;
@@ -60,9 +68,10 @@ async function navigate() {
     // Refresh the session each time so the inbox badge stays current and expired sessions are noticed.
     try { state.user = (await get('/api/auth/me')).user; } catch { /* offline: keep last known */ }
     if (!state.user) { go(landing()); return; }
-    if (route.access === ADMIN && !state.user.isAdmin) { go('#/map'); return; }
+    if (route.access === ADMIN && !state.user.isAdmin) { go(homeHash()); return; }
+    if (route.access === OFFICIAL && !state.user.isOfficial) { go(homeHash()); return; }
   } else if (route.access === GUEST && state.user) {
-    go('#/map');
+    go(homeHash());
     return;
   }
   if (token !== navToken) return;

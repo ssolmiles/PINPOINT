@@ -59,6 +59,65 @@ final class DemoPhotos {
         }
     }
 
+    /** The same scene after the repair, for sample proof photos: a clean surface and a green check. */
+    static byte[] fixedPng(Category category, long seed) {
+        System.setProperty("java.awt.headless", "true");
+        BufferedImage img = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        Random rnd = new Random(seed);
+        g.setPaint(new GradientPaint(0, 0, new Color(0xBFD9EA), 0, 220, new Color(0xE8F1EC)));
+        g.fillRect(0, 0, W, 230);
+        g.setColor(new Color(0x7E9C84));
+        g.fillRect(0, 210, W, 30);
+        switch (category) {
+            case SIDEWALK -> {
+                g.setColor(new Color(0xD6D1C7));
+                g.fillRect(0, 240, W, H - 240);
+                g.setColor(new Color(0xB9B4AA));
+                g.setStroke(new BasicStroke(4));
+                for (int x = 0; x < W; x += 120) g.drawLine(x, 240, x - 80, H);
+                for (int y = 300; y < H; y += 80) g.drawLine(0, y, W, y);
+            }
+            case STREETLIGHT -> {
+                g.setColor(new Color(0x2B3A4A));
+                g.fillRect(0, 0, W, 240);
+                g.setColor(new Color(0x5B5F63));
+                g.fillRect(0, 240, W, H - 240);
+                g.setColor(new Color(255, 236, 150, 90));
+                g.fillPolygon(new Polygon(new int[] {500, 560, 700, 360}, new int[] {96, 96, 520, 520}, 4));
+                g.setColor(new Color(0x3B3F44));
+                g.fillRect(380, 60, 20, 400);
+                g.fillRect(380, 60, 150, 14);
+                g.setColor(new Color(0xFFE58A));
+                g.fillRoundRect(490, 70, 70, 26, 10, 10);
+            }
+            case OBSTRUCTION -> {
+                g.setColor(new Color(0xC2BDB3));
+                g.fillRect(0, 240, W, H - 240);
+            }
+            default -> asphalt(g, rnd);
+        }
+        g.setColor(new Color(0x2E7D32));
+        g.fill(new Ellipse2D.Double(W - 130, 30, 96, 96));
+        g.setColor(Color.WHITE);
+        g.setStroke(new BasicStroke(12, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.drawPolyline(new int[] {W - 106, W - 88, W - 56}, new int[] {80, 98, 60}, 3);
+        g.setColor(new Color(0, 0, 0, 150));
+        g.fillRoundRect(16, H - 52, 360, 36, 12, 12);
+        g.setColor(Color.WHITE);
+        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 18));
+        g.drawString("Sample illustration · after repair", 32, H - 28);
+        g.dispose();
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(img, "png", out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not draw a sample photo", e);
+        }
+    }
+
     private static void asphalt(Graphics2D g, Random rnd) {
         g.setColor(new Color(0x5B5F63));
         g.fillRect(0, 240, W, H - 240);

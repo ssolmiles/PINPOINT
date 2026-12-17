@@ -22,7 +22,7 @@ import java.util.Map;
  */
 public class Router implements HttpHandler {
 
-    public enum Access { PUBLIC, USER, ADMIN }
+    public enum Access { PUBLIC, USER, ADMIN, OFFICIAL }
 
     @FunctionalInterface
     public interface Handler {
@@ -131,7 +131,9 @@ public class Router implements HttpHandler {
                 sendJson(ex, 200, result == null ? Json.obj("ok", true) : result);
             }
         } catch (ApiException e) {
-            sendJson(ex, e.status, error(e.code, e.getMessage(), e.field));
+            Map<String, Object> err = Json.obj("code", e.code, "message", e.getMessage(), "field", e.field);
+            if (e.details != null) err.put("details", e.details);
+            sendJson(ex, e.status, Json.obj("error", err));
         } catch (Exception e) {
             e.printStackTrace();
             sendJson(ex, 500, error("SERVER_ERROR", "Something went wrong on our side. Please try again.", null));
@@ -142,6 +144,7 @@ public class Router implements HttpHandler {
         if (access == Access.PUBLIC) return;
         if (user == null) throw new ApiException(401, "UNAUTHENTICATED", "Please log in first.");
         if (access == Access.ADMIN && !user.isAdmin()) throw ApiException.forbidden("Admins only.");
+        if (access == Access.OFFICIAL && !user.isOfficial()) throw ApiException.forbidden("Officials only.");
     }
 
     private static Map<String, String> matchSegments(String[] pattern, String[] parts) {

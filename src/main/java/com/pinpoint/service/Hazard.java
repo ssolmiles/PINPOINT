@@ -18,9 +18,14 @@ public final class Hazard {
         return Math.max(0, (end - r.createdAt) / DAY_MS);
     }
 
+    /**
+     * Pin colour: green when resolved, yellow while an official is working on it, otherwise orange for its
+     * first week and red from day {@code longUnresolvedDays} (8 by default) on.
+     */
     public static HazardLevel level(Report r, long now, int longUnresolvedDays) {
         if (r.progress == Progress.RESOLVED) return HazardLevel.RESOLVED;
-        return ageDays(r, now) >= longUnresolvedDays ? HazardLevel.LONG_UNRESOLVED : HazardLevel.IN_PROGRESS;
+        if (r.progress == Progress.IN_PROGRESS) return HazardLevel.IN_PROGRESS;
+        return ageDays(r, now) >= longUnresolvedDays ? HazardLevel.LONG_UNRESOLVED : HazardLevel.UNRESOLVED;
     }
 
 }

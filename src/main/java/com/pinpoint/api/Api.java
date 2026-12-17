@@ -10,6 +10,8 @@ import com.pinpoint.http.Router.Access;
 import com.pinpoint.http.SessionStore;
 import com.pinpoint.model.Category;
 import com.pinpoint.model.Comment;
+import com.pinpoint.model.Official;
+import com.pinpoint.model.Proof;
 import com.pinpoint.model.Report;
 import com.pinpoint.model.User;
 import com.pinpoint.service.AdminService;
@@ -20,6 +22,7 @@ import com.pinpoint.service.InteractionService;
 import com.pinpoint.service.LeaderboardService;
 import com.pinpoint.service.Mailer;
 import com.pinpoint.service.NotificationService;
+import com.pinpoint.service.OfficialService;
 import com.pinpoint.service.Places;
 import com.pinpoint.service.ReportService;
 import com.pinpoint.service.Validator;
@@ -44,11 +47,12 @@ public class Api {
     private final Views views;
     private final Mailer mailer;
     private final Geocoder geocoder;
+    private final OfficialService officials;
 
     public Api(Database db, AppConfig config, SessionStore sessions, AuthService auth, ReportService reports,
                InteractionService interactions, AdminService admin, LeaderboardService leaderboard,
                NotificationService notifications, ImageStore images, Views views, Mailer mailer,
-               Geocoder geocoder) {
+               Geocoder geocoder, OfficialService officials) {
         this.db = db;
         this.config = config;
         this.sessions = sessions;
@@ -62,6 +66,7 @@ public class Api {
         this.views = views;
         this.mailer = mailer;
         this.geocoder = geocoder;
+        this.officials = officials;
     }
 
     public void register(Router r) {
@@ -181,7 +186,7 @@ public class Api {
         });
 
         // ---------------------------------------------------------------- F. leaderboard
-        r.get("/api/leaderboard", Access.USER, req -> leaderboard.top(req.query.get("period")));
+        r.get("/api/leaderboard", Access.USER, req -> leaderboard.top(req.query.get("period"), req.user.isAdmin()));
 
         // ---------------------------------------------------------------- G. account dashboard
         r.get("/api/account/inbox", Access.USER, req -> {
@@ -203,12 +208,21 @@ public class Api {
         });
 
         // ---------------------------------------------------------------- H. verification protocol (admin)
-        r.get("/api/admin/queue", Access.ADMIN, req -> Json.obj(
-                "pending", views.reports(admin.queue(), req.user),
-                "reviewed", views.reports(admin.reviewed(), req.user)));
+        // Admin Mode: dashboard counts, one list per status, user moderation and the activity log.
+        r.get("/api/admin/summary", Access.ADMIN, req -> admin.summary(config.longUnresolvedDays));
+        r.get("/api/admin/reports", Access.ADMIN, req ->
+                Json.obj("reports", views.reports(admin.reports(req.query.get("status"), req.query.get("q")), req.user)));
+        r.get("/api/admin/users", Access.ADMIN, req -> Json.obj("users", admin.users(req.query.get("q"), req.query.get("kind"))));
+        r.get("/api/admin/activity", Access.ADMIN, req -> Json.obj("items", admin.activity(150)));
         r.get("/api/admin/reports/{id}", Access.ADMIN, req -> {
             Report rep = reports.getVisible(req.user, req.pathLong("id"));
-            return Json.obj("report", views.report(rep, req.user, true), "eligibility", admin.eligibility(rep));
+            List<Object> similar = new ArrayList<>();
+            for (Report s : reports.similar(rep.category, rep.lat, rep.lng, rep.id)) {
+                similar.add(Json.obj("id", s.id, "code", s.code, "title", s.title, "status", s.status,
+                        "meters", Math.round(ReportService.distanceM(rep.lat, rep.lng, s.lat, s.lng)), "createdAt", s.createdAt));
+            }
+            return Json.obj("report", views.report(rep, req.user, true), "eligibility", admin.eligibility(rep),
+                    "similar", similar);
         });
         r.put("/api/admin/reports/{id}", Access.ADMIN, req ->
                 Json.obj("report", views.report(admin.edit(req.user, req.pathLong("id"), req.body()), req.user, true)));
@@ -226,10 +240,37 @@ public class Api {
             Report rep = admin.decide(req.user, req.pathLong("id"), req.bodyStr("decision"), req.bodyStr("reason"), req.bodyStr("note"));
             return Json.obj("report", views.report(rep, req.user, true));
         });
-        r.post("/api/admin/reports/{id}/progress", Access.ADMIN, req -> {
-            Object off = req.body().get("officialId");
-            Long officialId = off instanceof Number n ? n.longValue() : null;
-            Report rep = admin.setProgress(req.user, req.pathLong("id"), req.bodyStr("state"), officialId, req.bodyStr("note"));
+        // Verified → In progress (assign officials) → proof review → Resolved, or Not resolved.
+        r.post("/api/admin/reports/{id}/assign", Access.ADMIN, req -> {
+            Report rep = admin.assign(req.user, req.pathLong("id"), ids(req.body().get("officials")), req.bodyStr("note"));
+            return Json.obj("report", views.report(rep, req.user, true));
+        });
+        r.post("/api/admin/reports/{id}/proof", Access.ADMIN, req -> {
+            Report rep = admin.reviewProof(req.user, req.pathLong("id"), req.bodyStr("decision"), req.bodyStr("reason"));
+            return Json.obj("report", views.report(rep, req.user, true));
+        });
+        r.post("/api/admin/reports/{id}/not-resolved", Access.ADMIN, req -> {
+            Report rep = admin.markNotResolved(req.user, req.pathLong("id"), req.bodyStr("reason"));
+            return Json.obj("report", views.report(rep, req.user, true));
+        });
+        r.post("/api/admin/officials/{id}/leaderboard", Access.ADMIN, req -> {
+            Official o = admin.setLeaderboardHidden(req.user, req.pathLong("id"), Json.bool(req.body(), "hidden", true),
+                    req.bodyStr("reason"));
+            return Json.obj("official", o.toMap());
+        });
+
+        // ---------------------------------------------------------------- officials (captains and city offices)
+        r.get("/api/official/tasks", Access.OFFICIAL, req -> {
+            OfficialService.Tasks tasks = officials.tasks(req.user, req.query.get("tab"));
+            return Json.obj("official", tasks.official().toMap(), "tab", tasks.tab(), "counts", tasks.counts(),
+                    "reports", views.reports(tasks.reports(), req.user));
+        });
+        r.get("/api/official/reports/{id}", Access.OFFICIAL, req ->
+                Json.obj("report", views.report(officials.task(req.user, req.pathLong("id")), req.user, true)));
+        r.post("/api/official/reports/{id}/start", Access.OFFICIAL, req ->
+                Json.obj("report", views.report(officials.start(req.user, req.pathLong("id"), req.bodyStr("note")), req.user, true)));
+        r.post("/api/official/reports/{id}/proof", Access.OFFICIAL, req -> {
+            Report rep = officials.submitProof(req.user, req.pathLong("id"), req.bodyStr("photo"), req.bodyStr("note"));
             return Json.obj("report", views.report(rep, req.user, true));
         });
         r.post("/api/admin/users/{id}/suspend", Access.ADMIN, req -> {
@@ -244,15 +285,19 @@ public class Api {
         r.get("/api/officials/{id}", Access.USER, req ->
                 views.official(leaderboard.official(req.pathLong("id"), req.query.get("period")), req.user));
         r.post("/api/admin/officials", Access.ADMIN, req ->
-                Json.obj("official", admin.addOfficial(req.bodyStr("name"), req.bodyStr("position"),
+                Json.obj("official", admin.addOfficial(req.user, req.bodyStr("name"), req.bodyStr("position"),
                         req.bodyStr("description")).toMap()));
 
         // ---------------------------------------------------------------- photos (privacy-aware)
         r.get("/uploads/{file}", Access.USER, req -> {
             String file = req.pathParams.get("file");
-            Report rep = db.reports.stream().filter(x -> file.equals(x.photoFile) && !x.photoRemoved).findFirst()
-                    .orElseThrow(() -> ApiException.notFound("Not found."));
-            if (!rep.isPublic() && !ReportService.canManage(req.user, rep)) throw ApiException.notFound("Not found.");
+            Report rep = db.reports.stream().filter(x -> file.equals(x.photoFile) && !x.photoRemoved).findFirst().orElse(null);
+            if (rep == null) {
+                // A proof photo: public once approved; before that only the admin and the official who sent it.
+                Proof proof = null;
+                for (Report x : db.reports) for (Proof p : x.proofs) if (file.equals(p.photoFile)) { rep = x; proof = p; }
+                if (proof == null || !Views.canSeeProof(req.user, rep, proof)) throw ApiException.notFound("Not found.");
+            } else if (!rep.isPublic() && !ReportService.canManage(req.user, rep)) throw ApiException.notFound("Not found.");
             byte[] bytes = images.read(file);
             if (bytes == null) throw ApiException.notFound("Not found.");
             return new RawResponse(200, ImageStore.contentType(file), bytes, "private, max-age=3600");
@@ -276,7 +321,7 @@ public class Api {
         }
         if (body.containsKey("theme")) {
             String theme = Json.str(body, "theme");
-            if (!List.of("light", "dark", "system").contains(theme)) {
+            if (theme == null || !List.of("light", "dark", "system").contains(theme)) {
                 throw ApiException.badRequest("INVALID_THEME", "Choose Light, Dark or System.", "theme");
             }
             u.theme = theme;
@@ -284,6 +329,13 @@ public class Api {
         db.save();
     }
 
+
+    /** A JSON array of numbers as ids; anything else is ignored. */
+    private static List<Long> ids(Object raw) {
+        List<Long> out = new ArrayList<>();
+        if (raw instanceof List<?> list) for (Object o : list) if (o instanceof Number n) out.add(n.longValue());
+        return out;
+    }
 
     private static Double parseCoord(String value) {
         try {

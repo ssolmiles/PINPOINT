@@ -2,10 +2,13 @@ package com.pinpoint.model;
 
 /**
  * The colour code shown on pins, chips and the "Your area at a glance" card.
- * Red = long unresolved, amber = recently reported / in progress, green = resolved.
+ * Orange = unresolved for under a week, red = long unresolved (8 days and beyond),
+ * yellow = an official is working on it, green = resolved with approved proof.
+ * The colour name "amber" is the yellow pin.
  */
 public enum HazardLevel {
     LONG_UNRESOLVED("Long unresolved", "red"),
+    UNRESOLVED("Unresolved", "orange"),
     IN_PROGRESS("In progress", "amber"),
     RESOLVED("Resolved", "green");
 

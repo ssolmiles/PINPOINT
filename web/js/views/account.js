@@ -1,6 +1,6 @@
 // Account dashboard (design 34/71), Inbox (27/35) and its event pages (64–69), My Reports (36–39),
 // Settings (41) and Log Out (42).
-import { html, render, ic, get, post, put, $, toastError, busy, ago, dateTime, notice, statusChip, chip } from '../core.js';
+import { html, render, ic, get, post, put, $, toastError, busy, ago, dateTime, notice, statusChip, chip, loadFailed, pullToRefresh } from '../core.js';
 import { t } from '../i18n.js';
 import { state, go, subbar, pageHead, wireBack, bottomNav, reportCard, photo, emptyState, applyTheme, applyLang, updateText } from './shared.js';
 
@@ -8,6 +8,7 @@ const KIND = {
   REACTION: ['heart', 'kindReaction'], COMMENT: ['reply', 'kindComment'], TAG: ['at', 'kindTagged'],
   VERIFIED: ['check', 'kindVerified'], REJECTED: ['warning', 'kindRejected'], EDITED: ['edit', 'kindEdited'],
   DELETED: ['minusCircle', 'kindDeleted'], PROGRESS: ['refresh', 'kindUpdate'], NEWS: ['link', 'kindNews'],
+  TASK: ['clipboard', 'kindTask'], PROOF: ['camera', 'kindProof'],
 };
 
 // ---------------------------------------------------------------- dashboard
@@ -17,28 +18,42 @@ export async function accountView(root) {
   const brgy = u.barangay ? ` · Brgy. ${u.barangay}` : '';
   const menu = (href, name, label, sub = '') => html`<a class="menu" href="${href}">${ic(name, 20)}
     <span class="grow">${label}${sub ? html`<small>${sub}</small>` : ''}</span><span class="chev">›</span></a>`;
+  // Each role has its own totals and menu: residents their reports, officials their tasks, admins the three modules.
+  const labels = u.isOfficial ? [t('taskTodo'), t('inProgress'), t('resolved')]
+    : u.isAdmin ? [t('pending'), t('inProgress'), t('resolved')] : [t('reports'), t('verified'), t('resolved')];
+  const role = u.isAdmin ? t('administrator') : u.isOfficial ? `${t('officialRole')} · ${u.official.position}` : t('resident') + brgy;
   render(root, html`<main class="page">
     ${subbar('history', html`<a href="#/search">${t('searchTitle')}</a>`)}
     ${pageHead(t('account'), t('accountLead'))}
     <section class="card identity">
-      <div class="h17">${u.isAdmin ? u.name : "@" + u.username}</div>
-      <div class="role">${u.isAdmin ? t('administrator') : t('resident')}${brgy}</div>
+      <div class="h17">${u.isAdmin || u.isOfficial ? u.name : "@" + u.username}</div>
+      <div class="role">${role}</div>
       <div class="meta">${u.address || state.config.areaName}<br>${u.email}</div>
-      <div class="totals" id="totals"><div><b>–</b><span>${t('reports')}</span></div><div><b>–</b><span>${t('verified')}</span></div>
-        <div class="green"><b>–</b><span>${t('resolved')}</span></div></div>
+      <div class="totals" id="totals">${labels.map((l, i) => html`<div class="${i === 2 ? 'green' : ''}"><b>–</b><span>${l}</span></div>`)}</div>
     </section>
     ${menu('#/inbox', 'mail', u.unread ? `${t('inbox')} (${u.unread})` : t('inbox'))}
-    ${menu('#/account/reports', 'file', t('myReports'))}
+    ${u.isOfficial ? menu('#/tasks', 'clipboard', t('tasksTitle'), t('tasksMenuSub')) : ''}
+    ${u.isResident ? menu('#/account/reports', 'file', t('myReports')) : ''}
+    ${u.isAdmin ? html`${menu('#/admin', 'shield', t('moduleReports'), t('adminsOnly'))}${menu('#/admin/users', 'users', t('moduleUsers'), t('usersLead'))}
+      ${menu('#/admin/activity', 'clock', t('activityLog'), t('activityLead'))}` : ''}
     ${menu('#/account/settings', 'sliders', t('settings'))}
     ${menu('#/logout', 'logout', t('logOut'))}
-    ${u.isAdmin ? menu('#/admin', 'shield', t('adminMode'), t('adminsOnly')) : ''}
     ${bottomNav('account')}
   </main>`);
   wireBack(root);
   try {
-    const { reports } = await get('/api/reports/mine');
-    const live = reports.filter((r) => r.status !== 'DELETED');
-    const n = [live.length, live.filter((r) => r.status === 'VERIFIED').length, live.filter((r) => r.level === 'RESOLVED' && r.status === 'VERIFIED').length];
+    let n;
+    if (u.isOfficial) {
+      const { counts } = await get('/api/official/tasks');
+      n = [counts.todo + counts.notResolved, counts.working + counts.review, counts.resolved];
+    } else if (u.isAdmin) {
+      const s = await get('/api/admin/summary');
+      n = [s.PENDING, s.IN_PROGRESS, s.RESOLVED];
+    } else {
+      const { reports } = await get('/api/reports/mine');
+      const live = reports.filter((r) => r.status !== 'DELETED');
+      n = [live.length, live.filter((r) => r.status === 'VERIFIED').length, live.filter((r) => r.level === 'RESOLVED' && r.status === 'VERIFIED').length];
+    }
     root.querySelectorAll('#totals b').forEach((b, i) => { b.textContent = n[i]; });
   } catch (err) { toastError(err); }
 }
@@ -53,19 +68,24 @@ export async function inboxView(root) {
     ${bottomNav('account')}
   </main>`);
   wireBack(root);
+  const all = $('#read-all', root);
+  all.addEventListener('click', async () => {
+    try { await post('/api/account/inbox/read-all'); await load(); } catch (err) { toastError(err); }
+  });
+  pullToRefresh(root, () => load());
+  await load();
+
+  async function load() {
   try {
     const { items, unread } = await get('/api/account/inbox');
     state.user.unread = unread;
-    const all = $('#read-all', root);
     all.hidden = !unread;
-    all.addEventListener('click', async () => {
-      try { await post('/api/account/inbox/read-all'); inboxView(root); } catch (err) { toastError(err); }
-    });
     render($('#items', root), items.length ? items.map((n) => html`<a class="card inbox-card ${n.read ? '' : 'unread'}" href="#/inbox/${n.id}">
         <span class="row">${ic('pin', 22, 'class="ico"')}<span class="h15">${t(KIND[n.type][1] + 'Title')}</span></span>
         <p class="body-text">${n.message}</p><span class="when">${ago(n.createdAt)}</span></a>`)
       : emptyState('mail', t('inboxEmpty')));
-  } catch (err) { toastError(err); }
+  } catch (err) { loadFailed($('#items', root), err, load); }
+  }
 }
 
 export async function inboxItemView(root, { params }) {
@@ -84,7 +104,7 @@ export async function inboxItemView(root, { params }) {
 
   const [name, key] = KIND[n.type];
   const gone = r.status === 'DELETED' || r.status === 'REJECTED';
-  const latest = [...r.updates].reverse().find((x) => ['PROGRESS', 'RESOLVED', 'EDITED'].includes(x.kind));
+  const latest = [...r.updates].reverse().find((x) => ['PROGRESS', 'RESOLVED', 'EDITED', 'PROOF', 'NOT_RESOLVED'].includes(x.kind));
   render(root, html`<main class="page">
     ${subbar('#/inbox')}
     ${pageHead(t(key + 'Title'), t('reportRef', { code: r.code }))}
@@ -105,6 +125,8 @@ export async function inboxItemView(root, { params }) {
       <p class="body-text" style="margin-top:12px">${r.description}</p>
       ${latest ? html`<section class="card mt"><div class="meta" style="font-weight:600;color:var(--heading)">${r.resolvedBy?.name || r.tagged[0]?.name || t('moderator')} · ${dateTime(latest.at)}</div>
         <p class="desc">${updateText(latest)}</p></section>` : ''}
+      ${state.user.isAdmin && r.proofWaiting ? html`<a class="btn btn-primary mt" href="#/admin/proof/${r.id}">${t('reviewProof')}</a>` : ''}
+      ${r.assignedToMe ? html`<a class="btn btn-primary mt" href="#/task/${r.id}">${t('openTask')}</a>` : ''}
       <a class="btn btn-secondary mt" href="#/report/${r.id}?from=inbox">${t('viewReport')}</a>`}
     <a class="btn ${gone ? 'btn-secondary' : 'btn-primary'} mt" href="#/inbox">${t('backToInbox')}</a>
     ${bottomNav('account')}
@@ -126,7 +148,7 @@ function summary(r, extra) {
 
 const tabBody = {
   VERIFIED: (list) => list.map((r) => {
-    const u = r.latestUpdate && ['PROGRESS', 'RESOLVED', 'EDITED'].includes(r.latestUpdate.kind) ? r.latestUpdate : null;
+    const u = r.latestUpdate && ['PROGRESS', 'RESOLVED', 'EDITED', 'PROOF', 'NOT_RESOLVED'].includes(r.latestUpdate.kind) ? r.latestUpdate : null;
     return html`${reportCard(r, { from: 'mine' })}
       ${u ? html`<section class="card update-card"><div class="meta-row" style="margin-top:0">${statusChip(r)}</div>
         <div class="who">${r.resolvedBy?.name || r.tagged[0]?.name || t('moderator')} · ${dateTime(u.at)}</div><p class="what">${updateText(u)}</p></section>` : ''}`;

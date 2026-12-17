@@ -68,3 +68,76 @@ The following changes were applied after the consolidated review above:
 - **Proof of residence / valid ID verification is not implemented.** The current registration flow has no private identity-document upload, secure retention/deletion policy, or moderator verification queue. Adding an ID upload without those controls would create unnecessary exposure of sensitive personal data. This needs an agreed verification policy and secure workflow before implementation.
 - **Intro/exit flow:** existing routing already sends first-time visitors through the intro, remembers completion in browser local storage, and keeps protected map/report routes behind login. A refresh after onboarding intentionally returns a visitor to Start rather than replaying the intro. If the desired behavior is to replay the intro on every browser refresh, that is a different product decision.
 - Real SMTP delivery remains dependent on credentials in `config/pinpoint.properties`; recovery codes are not displayed in the user interface.
+
+## Updated additional QA comments (12-16-26) and Jared's notes of 16 December, evening
+
+Source: the *Q.A Comments* doc, Mari's *UPDATED ADDITIONAL QA COMMENTS (12-16-26)* and Jared's notes *As of 16/12/2026 - 7:57pm*.
+
+| # | Item | What was asked | Fix in the system |
+|---|---|---|---|
+| 21 | **Verified reports missing in Admin Mode** (MS #1, JS "Pending and Verification did not show up") | Every report must be in the right section. | The old "Reviewed" tab skipped demo reports and stopped at 30. Admin Mode now has one tab per status (Pending, Verified, Not admitted, Deleted) listing every report, with counts and search. Status changes move a report to the right tab at once. |
+| 22 | **Admin features** (MS #2, "admin dashboard summary and activity history") | User moderation, process management, audit logs. | Dashboard summary; **Users** tab with each account's record and block/unblock; **Activity log** of every admin action with who, what, which report or account, and the reason. Stored in the database (`audit`). |
+| 23 | **Feed filtering** (MS #3, JS "spotlight reports with little engagement") | Keep Recent as default; add Most reacted; give low-engagement reports a spotlight. | Filters: Recent (default), Most reacted, Needs attention (fewest reactions and comments first), Long unresolved. |
+| 24 | **Refresh** (MS #4, JS) | Refresh button or pull to refresh, like Facebook. | Refresh button and pull to refresh on Feed, Inbox and Admin Mode; refresh button on the map. |
+| 25 | **Duplicate reports** (MS #5, "prevent duplicate submissions") | Identify or handle repeated reports of the same incident. | Same hazard within 60 m of an open report: the resident is asked before submitting and shown the existing report. Repeat sends of the same pin within 10 minutes are refused. The admin review shows possible duplicates with a one-tap duplicate rejection. |
+| 26 | **Notifications** (MS #6) | Updates when a report is verified, rejected or resolved. | Already in place; checked again (verified and rejected notices arrive in the Inbox in the reader's language). |
+| 27 | **Image and location validation** (MS #7) | Proper messages for an invalid photo or no location permission. | Separate messages for wrong type, too large, unreadable file and too small a photo; location permission off, timeout, unavailable and unsupported each get their own message. |
+| 28 | **Error messages with retry** (MS #8) | Clear message and a way to try again on failures. | Network and server failures show what happened and **Try again**, keeping the form; lists that fail to load show **Try again**. |
+| 29 | **Description validation** (MS #9) | Refuse random characters such as "hdodgdgdhdhjshskshsjshdhdk" or "hdid74hdjd@/7/"$?hehe". | Readability check on the description (and on a typed "Other" hazard): long consonant runs, no vowels, repeated chunks, letters mixed with digits and heavy symbols. Works for English, Filipino and Taglish without a dictionary; the message gives an example. |
+| 30 | **Map legend and severity** (recommended) | Explain the pin colours. | Legend sheet on the map: red, amber and green with the configured number of days. |
+| 31 | **Report tracking timeline, notification center** (recommended) | — | Already in place (report timeline on the detail page; Inbox). |
+| 32 | **Export records, drafts** (if time allows) | — | Admin **Export CSV**; Drop Pin **drafts** saved on the device. |
+
+### Checked in the browser on localhost
+
+At 320 px, 390 px and 1280 px, light and dark, English and Filipino:
+- Admin Mode lists all 26 verified demo reports (previously missing), search finds reports by barangay and hazard, and residents get 403 on admin endpoints.
+- Verifying and rejecting move the report between tabs, appear in the Activity log, and notify the reporter.
+- A nearby report of the same hazard triggers *Already reported here?*; Cancel keeps the form, *Submit anyway* sends it and clears the draft; a repeat send within 10 minutes is refused. Another resident's pending report is shown without its ID or text.
+- Gibberish descriptions are refused before the duplicate question; normal English, Filipino and Taglish descriptions pass.
+- Photo type, unreadable file and too-small photo each show their own message; denied location permission shows its own message.
+- With the connection cut, Feed shows *Try again* and recovers; a failed submit offers *Try again* and keeps what was typed.
+- Pull to refresh and the Refresh buttons reload the Feed and the map; Export CSV produces one row per report.
+- No page scrolls sideways at 320 px. Test reports were removed and the database restored afterwards.
+
+### Not done
+
+- **Saved/bookmarked reports, nearby hazard alerts and accessibility settings** (listed under "if there is time") are not implemented.
+- **"Much better if we have a database"**: data is still the JSON file database (`data/pinpoint-db.json`, atomic writes). Moving to MySQL or SQLite needs a JDBC driver added to this dependency-free project; `Database.java` is the only class that would change. This needs a team decision.
+- **Proof of residence with a valid ID** remains a policy decision, as noted above.
+
+## Report process, officials and four pin colours (17 December 2026)
+
+Request: put the admin's report process in order, split user management and the activity log into their own modules, make the map view-only for admins, let admins moderate the feed and leaderboard, create accounts for the 27 barangay captains and the other offices, give officials their own screens with proof upload checked by the admin, post resolved issues in the feed, use four pin colours with an 8-day threshold, and let residents tag the captain of the pinned barangay.
+
+| # | Item | What was done |
+|---|---|---|
+| 33 | **Report process in order** | Admin Mode › Reports has one tab per stage in this order: *Pending → Verified → In progress → Resolved / Not resolved*, then *Not admitted* and *Deleted*. Each report shows the next action for its stage (Verify, Assign & start, Review proof, Mark not resolved, Reopen) plus Edit and Delete. After an action, the admin returns to the list they were working in. |
+| 34 | **Separate modules** | Reports, **User management** (All, Residents, Officials, Blocked) and **Activity log** (filter by Reports, Resolution, Users, Leaderboard) are separate pages with their own tabs bar. |
+| 35 | **Admin map is view-only** | Admins and officials have no Drop Pin in the navigation; opening Drop Pin sends them back with a note, and the server refuses a pin from either role. |
+| 36 | **Moderate feed and leaderboard** | Feed cards show *Edit* and *Remove from feed* to admins. On an official's leaderboard page the admin can hide them with a reason and show them again; hidden officials are listed for admins only. Both are logged. |
+| 37 | **Accounts for the 27 barangays and other offices** | 27 captain accounts (`captain.<barangay>@pinpoint.local`) and 4 city office accounts (Mayor, Engineering, Environment, CDRRMO), created on start and added to existing databases without duplicating officials. Password from `official.password` (`Official1!`). Listed in the README. |
+| 38 | **Officials' own UI and proof upload** | Officials land on *Your tasks* (To do, Working on it, For review, Not resolved, Resolved). They can *Start work* and must **upload a photo as proof** with a note. A second proof cannot be sent while one is waiting. |
+| 39 | **Admin verifies proof before Resolved** | *Review proof* shows the report photo next to the proof, three checks unlock *Approve and mark resolved*; *Not resolved · send back* needs a reason. Approving credits the official on the leaderboard; declining tells the official and the reporter why. |
+| 40 | **Feed posts resolved issues** | Resolved reports move back to the top of the feed with **Before / After** photos and *"Resolved by … · date"*. |
+| 41 | **Four pin colours, 8-day threshold** | Red *Long unresolved* (8 days or more), orange *Unresolved* (under 8 days, nobody working on it), yellow *In progress*, green *Resolved*. Map pins, legend, "Your area at a glance" (now four counts), chips and the intro screen all use them. |
+| 42 | **Tag the barangay captain from the pin** | On Drop Pin, the captain of the barangay filled in from the pin (or chosen) is tagged automatically with a note; changing the barangay swaps the captain; the resident can remove it or add others. At verification, a report with no tag gets its barangay's captain. |
+
+### Fixed along the way
+
+- A street named after another barangay (for example *"Magsaysay St, Brgy. Pacita 1"*) was read as the wrong barangay, which would also tag the wrong captain. The barangay after "Brgy." now wins.
+- A sheet (legend, tag picker) stayed open over the next page after the browser's Back button, leaving the page locked. Sheets now close when the page changes.
+- In a scrolling tab row, the selected tab could start off-screen on phones; it is now scrolled into view.
+
+### Checked
+
+- API walk-through on fresh demo data: every role's permissions (resident, official, other official, admin), proof waiting / approve / decline, photo privacy (proof photo 404 for residents until approved), assign, not resolved, leaderboard hide/show, activity log, users filter, summary counts and inbox messages.
+- In the browser at 320 px, 390 px and 1280 px, light and dark, English and Filipino: resident map and legend with four colours, before/after feed posts, captain auto-tag and swap on Drop Pin, an official starting work and sending proof, the admin declining and approving proof, User management, Activity log, view-only admin map, leaderboard hide/show. No page scrolls sideways at 320 px.
+- The real `data/pinpoint-db.json` was migrated on start (31 officials, 31 official accounts, no dangling tags); a copy from before is in `data/pinpoint-db.pre-officials-2026-12-17.json`.
+
+### Decisions to confirm
+
+- **In progress is always yellow**, even after 8 days, because someone is working on it; only reports nobody is working on turn red. If the team wants old in-progress reports to turn red too, it is one line in `service/Hazard.java`.
+- **Verification auto-tags the captain** when the resident tagged nobody, so every verified report has someone responsible.
+- **Existing resolved reports** in the real database have no proof photo (they were resolved before proofs existed); they stay resolved.
+- **Officials share one starting password.** Each should set their own with *Forgot password* before a real pilot; there is no change-password screen in Settings yet.

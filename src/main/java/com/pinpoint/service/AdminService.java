@@ -2,9 +2,12 @@ package com.pinpoint.service;
 
 import com.pinpoint.db.Database;
 import com.pinpoint.http.ApiException;
+import com.pinpoint.model.AuditEntry;
 import com.pinpoint.model.NotificationType;
 import com.pinpoint.model.Official;
 import com.pinpoint.model.Progress;
+import com.pinpoint.model.Proof;
+import com.pinpoint.model.Role;
 import com.pinpoint.model.Report;
 import com.pinpoint.model.ReportStatus;
 import com.pinpoint.model.ReportUpdate;
@@ -13,7 +16,9 @@ import com.pinpoint.util.Json;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -30,16 +35,130 @@ public class AdminService {
         this.profanity = profanity;
     }
 
-    public List<Report> queue() {
-        return db.reports.stream().filter(r -> r.status == ReportStatus.PENDING)
-                .sorted(Comparator.comparingLong(r -> r.updatedAt)).toList();
+    /**
+     * The order a report moves through Admin Mode: Pending → Verified → In progress → Resolved or Not resolved.
+     * Not admitted (rejected at review) and Deleted sit outside that flow.
+     */
+    public static final List<String> STAGES = List.of("PENDING", "VERIFIED", "IN_PROGRESS", "RESOLVED", "NOT_RESOLVED",
+            "REJECTED", "DELETED");
+
+    public static String stage(Report r) {
+        return switch (r.status) {
+            case PENDING -> "PENDING";
+            case REJECTED -> "REJECTED";
+            case DELETED -> "DELETED";
+            case VERIFIED -> r.progress == Progress.OPEN ? "VERIFIED" : r.progress.name();
+        };
     }
 
-    /** The "Reviewed" tab: reports a moderator already verified or rejected, most recent first. */
-    public List<Report> reviewed() {
-        return db.reports.stream()
-                .filter(r -> r.status == ReportStatus.REJECTED || (r.status == ReportStatus.VERIFIED && !r.sample))
-                .sorted(Comparator.comparingLong((Report r) -> r.updatedAt).reversed()).limit(30).toList();
+    /**
+     * Admin Mode lists, one per stage (QA: every report shows up, demo data included).
+     * Pending and Verified are oldest first, so nothing waits forever; In progress puts proof waiting for review
+     * first; the others show the latest change first. The search matches the ID, title, place, hazard type or reporter.
+     */
+    public List<Report> reports(String stageRaw, String query) {
+        String stage = stageRaw == null || stageRaw.isBlank() ? "PENDING" : stageRaw.trim().toUpperCase(Locale.ROOT);
+        if (!STAGES.contains(stage)) {
+            throw ApiException.badRequest("INVALID_STATUS", "Choose a stage from the list.", "status");
+        }
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        Comparator<Report> latest = Comparator.comparingLong((Report r) -> r.updatedAt).reversed();
+        Comparator<Report> order = switch (stage) {
+            case "PENDING", "VERIFIED" -> Comparator.comparingLong(r -> r.createdAt);
+            case "IN_PROGRESS" -> Comparator.comparing((Report r) -> r.waitingProof() == null).thenComparing(latest);
+            default -> latest;
+        };
+        return db.reports.stream().filter(r -> stage(r).equals(stage))
+                .filter(r -> q.isEmpty() || haystack(r).contains(q))
+                .sorted(order).toList();
+    }
+
+    private String haystack(Report r) {
+        String owner = db.userById(r.ownerId).map(User::publicName).orElse("");
+        return (r.code + " " + r.title + " " + r.locationText + " " + r.category.label + " " + r.category.labelFil + " " + owner)
+                .toLowerCase(Locale.ROOT);
+    }
+
+    /** Dashboard summary at the top of Admin Mode. */
+    public Map<String, Object> summary(int longUnresolvedDays) {
+        long now = System.currentTimeMillis();
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (String s : STAGES) m.put(s, db.reports.stream().filter(r -> stage(r).equals(s)).count());
+        List<Report> live = db.reports.stream().filter(Report::isPublic).toList();
+        m.put("proofWaiting", live.stream().filter(r -> r.waitingProof() != null).count());
+        m.put("longUnresolved", live.stream()
+                .filter(r -> Hazard.level(r, now, longUnresolvedDays) == com.pinpoint.model.HazardLevel.LONG_UNRESOLVED).count());
+        m.put("submittedToday", db.reports.stream().filter(r -> now - r.createdAt < Hazard.DAY_MS).count());
+        m.put("users", db.users.stream().filter(User::isResident).count());
+        m.put("officials", db.users.stream().filter(u -> u.role == Role.OFFICIAL).count());
+        m.put("blocked", db.users.stream().filter(u -> u.suspended).count());
+        return m;
+    }
+
+    /**
+     * User management: every account with its record, searchable by name, barangay or email.
+     * kind: residents, officials, blocked, or anything else for all accounts.
+     */
+    public List<Map<String, Object>> users(String query, String kind) {
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (User u : db.users) {
+            if ("residents".equals(kind) && !u.isResident()) continue;
+            if ("officials".equals(kind) && u.role != Role.OFFICIAL) continue;
+            if ("blocked".equals(kind) && !u.suspended) continue;
+            String name = u.publicName();
+            String brgy = Places.barangayOf(u.address);
+            String hay = name + " " + (brgy == null ? "" : brgy) + " " + (u.role == Role.OFFICIAL ? u.email : "");
+            if (!q.isEmpty() && !hay.toLowerCase(Locale.ROOT).contains(q)) continue;
+            List<Report> theirs = db.reports.stream().filter(r -> r.ownerId == u.id).toList();
+            Map<String, Object> m = Json.obj("id", u.id, "name", name, "barangay", brgy, "role", u.role,
+                    "isAdmin", u.isAdmin(), "suspended", u.suspended,
+                    "createdAt", u.createdAt, "reports", theirs.size(),
+                    "verified", theirs.stream().filter(Report::isPublic).count(),
+                    "pending", theirs.stream().filter(r -> r.status == ReportStatus.PENDING).count(),
+                    "rejected", theirs.stream().filter(r -> r.status == ReportStatus.REJECTED).count());
+            if (u.role == Role.OFFICIAL && u.officialId != null) {
+                long oid = u.officialId;
+                List<Report> tagged = db.reports.stream().filter(r -> r.isPublic() && r.taggedOfficialIds.contains(oid)).toList();
+                m.put("email", u.email);
+                m.put("officialId", oid);
+                m.put("position", db.officialById(oid).map(o -> o.position).orElse(null));
+                m.put("openTasks", tagged.stream().filter(r -> r.progress != Progress.RESOLVED).count());
+                m.put("resolvedTasks", db.reports.stream().filter(r -> r.isPublic() && r.progress == Progress.RESOLVED
+                        && r.resolvedByOfficialId != null && r.resolvedByOfficialId == oid).count());
+            }
+            out.add(m);
+        }
+        out.sort(Comparator.comparing((Map<String, Object> m) -> !(Boolean) m.get("suspended"))
+                .thenComparing(m -> -((Number) m.get("rejected")).longValue())
+                .thenComparing(m -> String.valueOf(m.get("name")).toLowerCase(Locale.ROOT)));
+        return out;
+    }
+
+    /** Activity log: the latest admin actions, newest first, with names resolved for display. */
+    public List<Map<String, Object>> activity(int limit) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (int i = db.audit.size() - 1; i >= 0 && out.size() < limit; i--) {
+            AuditEntry a = db.audit.get(i);
+            Report r = a.reportId == null ? null : db.reportById(a.reportId).orElse(null);
+            out.add(Json.obj("id", a.id, "at", a.at, "action", a.action, "detail", a.detail,
+                    "admin", db.userById(a.adminId).map(User::publicName).orElse("Admin"),
+                    "reportId", a.reportId, "reportCode", r == null ? null : r.code, "reportTitle", r == null ? null : r.title,
+                    "userId", a.userId, "userName", a.userId == null ? null : db.userById(a.userId).map(User::publicName).orElse(null)));
+        }
+        return out;
+    }
+
+    private void audit(User admin, String action, Long reportId, Long userId, String detail) {
+        AuditEntry a = new AuditEntry();
+        a.id = db.newAuditId();
+        a.at = System.currentTimeMillis();
+        a.adminId = admin.id;
+        a.action = action;
+        a.reportId = reportId;
+        a.userId = userId;
+        a.detail = detail == null || detail.isBlank() ? null : detail;
+        db.audit.add(a);
     }
 
     /** A report can only be verified with photo evidence that is still attached (QA: no Verified without a photo). */
@@ -92,8 +211,14 @@ public class AdminService {
             r.updatedAt = now;
             r.rejectReason = null;
             r.updates.add(new ReportUpdate(now, "VERIFIED", "Verified and published on the public map."));
+            // Nobody tagged: the captain of the report's barangay gets it, so every verified hazard has someone on it.
+            if (r.taggedOfficialIds.isEmpty()) {
+                db.captainOf(Places.barangayOf(r.locationText)).ifPresent(c -> r.taggedOfficialIds.add(c.id));
+            }
             notifications.notify(r.ownerId, admin.id, NotificationType.VERIFIED, r.id, true,
                     "verified", "code", r.code, "title", r.title);
+            notifyOfficials(r, admin, r.taggedOfficialIds, "taggedVerified");
+            audit(admin, "VERIFIED", r.id, r.ownerId, null);
         } else if ("reject".equalsIgnoreCase(decision)) {
             String why = Validator.meaningful(Validator.required(Validator.cleanText(reason), "reason"), "reason");
             Validator.maxLength(why, 200, "reason", "Reason");
@@ -105,6 +230,7 @@ public class AdminService {
             r.updates.add(new ReportUpdate(now, "REJECTED", "Not approved: " + why));
             notifications.notify(r.ownerId, admin.id, NotificationType.REJECTED, r.id, true,
                     hasNote ? "rejectedNote" : "rejected", "code", r.code, "reason", why, "note", hasNote ? extra : "");
+            audit(admin, "REJECTED", r.id, r.ownerId, why);
         } else {
             throw ApiException.badRequest("INVALID_DECISION", "Choose approve or reject.", "decision");
         }
@@ -112,44 +238,148 @@ public class AdminService {
         return r;
     }
 
-    /** Marks a verified report open, in progress, or resolved (crediting a tagged official). */
-    public Report setProgress(User admin, long id, String stateRaw, Long officialId, String note) {
-        Report r = db.reportById(id).filter(Report::isPublic)
+    private void notifyOfficials(Report r, User actor, List<Long> officialIds, String key) {
+        for (long oid : officialIds) {
+            db.accountOf(oid).ifPresent(acc -> notifications.notify(acc.id, actor.id, NotificationType.TASK, r.id, false,
+                    key, "code", r.code, "title", r.title));
+        }
+    }
+
+    private Report verifiedReport(long id) {
+        return db.reportById(id).filter(Report::isPublic)
                 .orElseThrow(() -> ApiException.notFound("Only verified reports can be updated."));
-        Progress state;
-        try {
-            state = Progress.valueOf(String.valueOf(stateRaw).toUpperCase());
-        } catch (IllegalArgumentException e) {
-            throw ApiException.badRequest("INVALID_STATE", "Choose Open, In progress or Resolved.", "state");
+    }
+
+    /**
+     * Verified → In progress: the admin assigns the officials who will fix it (added to those already tagged)
+     * and the pin turns yellow. Each newly assigned official gets a task in their inbox.
+     */
+    public Report assign(User admin, long id, List<Long> officialIds, String note) {
+        Report r = verifiedReport(id);
+        if (r.progress == Progress.RESOLVED) throw ApiException.badRequest("ALREADY_RESOLVED", "This report is already resolved.", null);
+        if (officialIds == null || officialIds.isEmpty()) {
+            throw ApiException.badRequest("OFFICIAL_REQUIRED", "Choose at least one official to work on it.", "officials");
+        }
+        List<Official> chosen = new ArrayList<>();
+        for (long oid : officialIds) {
+            Official o = db.officialById(oid)
+                    .orElseThrow(() -> ApiException.badRequest("INVALID_OFFICIAL", "Choose an official from the list.", "officials"));
+            if (!chosen.contains(o)) chosen.add(o);
         }
         String cleanNote = Validator.maxLength(Validator.cleanText(note), 200, "note", "Note");
-        long now = System.currentTimeMillis();
-        String text;
-        if (state == Progress.RESOLVED) {
-            if (officialId == null && !r.taggedOfficialIds.isEmpty()) officialId = r.taggedOfficialIds.get(0);
-            if (officialId == null) {
-                throw ApiException.badRequest("OFFICIAL_REQUIRED", "Tag the official or office that resolved it.", "officialId");
-            }
-            Official o = db.officialById(officialId)
-                    .orElseThrow(() -> ApiException.badRequest("OFFICIAL_REQUIRED", "Choose an official from the list.", "officialId"));
-            r.resolvedAt = now;
-            r.resolvedByOfficialId = o.id;
-            text = "Resolved. Credited to " + o.name + " (" + o.position + ").";
-            notifications.notify(r.ownerId, admin.id, NotificationType.TAG, r.id, true,
-                    "resolved", "official", o.name, "code", r.code);
-        } else {
-            r.resolvedAt = 0;
-            r.resolvedByOfficialId = null;
-            text = state == Progress.IN_PROGRESS ? "Marked as in progress." : "Reopened.";
-            notifications.notify(r.ownerId, admin.id, NotificationType.PROGRESS, r.id, true,
-                    state == Progress.IN_PROGRESS ? "inProgress" : "reopened", "code", r.code);
+        if (cleanNote != null && !cleanNote.isEmpty()) {
+            Validator.readable(cleanNote, "note");
+            profanity.check(cleanNote, "note", "note");
         }
-        if (cleanNote != null && !cleanNote.isEmpty()) text += " Note: " + cleanNote;
-        r.progress = state;
+        List<Long> added = new ArrayList<>();
+        for (Official o : chosen) {
+            if (!r.taggedOfficialIds.contains(o.id)) {
+                r.taggedOfficialIds.add(o.id);
+                added.add(o.id);
+            }
+        }
+        long now = System.currentTimeMillis();
+        String names = String.join(", ", chosen.stream().map(o -> o.name).toList());
+        r.progress = Progress.IN_PROGRESS;
         r.updatedAt = now;
-        r.updates.add(new ReportUpdate(now, state == Progress.RESOLVED ? "RESOLVED" : "PROGRESS", text));
+        r.updates.add(new ReportUpdate(now, "PROGRESS", "Marked as in progress. Assigned to " + names + "."
+                + (cleanNote == null || cleanNote.isEmpty() ? "" : " Note: " + cleanNote)));
+        notifications.notify(r.ownerId, admin.id, NotificationType.PROGRESS, r.id, true, "inProgress", "code", r.code);
+        notifyOfficials(r, admin, added, "assigned");
+        audit(admin, "IN_PROGRESS", r.id, r.ownerId, names + (cleanNote == null || cleanNote.isEmpty() ? "" : " · " + cleanNote));
         db.save();
         return r;
+    }
+
+    /**
+     * The admin's check of an official's proof photo. Approve: the report is resolved and the official is
+     * credited on the leaderboard. Decline (with a reason): it is not resolved, and the official sends new proof.
+     */
+    public Report reviewProof(User admin, long id, String decision, String reason) {
+        Report r = verifiedReport(id);
+        Proof p = r.waitingProof();
+        if (p == null) throw ApiException.badRequest("NO_PROOF", "There is no proof waiting for review on this report.", null);
+        Official o = db.officialById(p.officialId).orElse(null);
+        String name = o == null ? "Former official" : o.name;
+        long now = System.currentTimeMillis();
+        if ("approve".equalsIgnoreCase(decision)) {
+            p.status = Proof.Status.APPROVED;
+            p.reviewedAt = now;
+            r.progress = Progress.RESOLVED;
+            r.resolvedAt = now;
+            r.resolvedByOfficialId = p.officialId;
+            r.updatedAt = now;
+            r.updates.add(new ReportUpdate(now, "RESOLVED", "Resolved. Credited to " + name
+                    + (o == null ? "" : " (" + o.position + ")") + "."));
+            notifications.notify(r.ownerId, admin.id, NotificationType.TAG, r.id, true, "resolvedProof",
+                    "official", name, "code", r.code);
+            db.userById(p.userId).ifPresent(acc -> notifications.notify(acc.id, admin.id, NotificationType.PROOF, r.id, false,
+                    "proofApproved", "code", r.code));
+            audit(admin, "RESOLVED", r.id, r.ownerId, name);
+        } else if ("decline".equalsIgnoreCase(decision)) {
+            String why = reason(reason);
+            p.status = Proof.Status.DECLINED;
+            p.reviewedAt = now;
+            p.reviewNote = why;
+            notResolved(admin, r, why, false);
+            db.userById(p.userId).ifPresent(acc -> notifications.notify(acc.id, admin.id, NotificationType.PROOF, r.id, false,
+                    "proofDeclined", "code", r.code, "reason", why));
+            audit(admin, "PROOF_DECLINED", r.id, r.ownerId, name + " · " + why);
+        } else {
+            throw ApiException.badRequest("INVALID_DECISION", "Choose approve or decline.", "decision");
+        }
+        db.save();
+        return r;
+    }
+
+    /** Marks a verified report not resolved (for example a resolved hazard that came back), with a reason. */
+    public Report markNotResolved(User admin, long id, String reason) {
+        Report r = verifiedReport(id);
+        if (r.progress == Progress.NOT_RESOLVED) return r;
+        if (r.waitingProof() != null) {
+            throw ApiException.badRequest("PROOF_WAITING", "Review the official's proof first.", null);
+        }
+        String why = reason(reason);
+        notResolved(admin, r, why, true);
+        audit(admin, "NOT_RESOLVED", r.id, r.ownerId, why);
+        db.save();
+        return r;
+    }
+
+    private static String reason(String raw) {
+        String why = Validator.meaningful(Validator.required(Validator.cleanText(raw), "reason"), "reason");
+        Validator.maxLength(why, 200, "reason", "Reason");
+        Validator.readable(why, "reason");
+        return why;
+    }
+
+    private void notResolved(User admin, Report r, String why, boolean tellOfficials) {
+        long now = System.currentTimeMillis();
+        r.progress = Progress.NOT_RESOLVED;
+        r.resolvedAt = 0;
+        r.resolvedByOfficialId = null;
+        r.updatedAt = now;
+        r.updates.add(new ReportUpdate(now, "NOT_RESOLVED", "Not resolved: " + why));
+        notifications.notify(r.ownerId, admin.id, NotificationType.PROGRESS, r.id, true, "notResolved", "code", r.code, "reason", why);
+        if (tellOfficials) {
+            for (long oid : r.taggedOfficialIds) {
+                db.accountOf(oid).ifPresent(acc -> notifications.notify(acc.id, admin.id, NotificationType.TASK, r.id, false,
+                        "reopenedNotResolved", "code", r.code, "reason", why));
+            }
+        }
+    }
+
+    /** Leaderboard moderation: hide an official (for example disputed credits) or show them again. */
+    public Official setLeaderboardHidden(User admin, long officialId, boolean hidden, String reason) {
+        Official o = db.officialById(officialId).orElseThrow(() -> ApiException.notFound("That official could not be found."));
+        String why = hidden ? reason(reason) : Validator.cleanText(reason);
+        if (o.hidden != hidden) {
+            o.hidden = hidden;
+            audit(admin, hidden ? "LB_HIDDEN" : "LB_SHOWN", null, db.accountOf(o.id).map(u -> u.id).orElse(null),
+                    o.name + (why == null || why.isEmpty() ? "" : " · " + why));
+        }
+        db.save();
+        return o;
     }
 
     /** Admin edit (screen 60): corrects the text, sets the status and records why. The reporter is notified. */
@@ -163,6 +393,7 @@ public class AdminService {
         Validator.maxLength(title, ReportService.TITLE_MAX, "title", "Title");
         Validator.minLength(description, ReportService.DESCRIPTION_MIN, "description", "Description");
         Validator.maxLength(description, ReportService.DESCRIPTION_MAX, "description", "Description");
+        Validator.readable(description, "description");
         Validator.maxLength(reason, 200, "reason", "Reason for edit");
         profanity.check(title + " " + location + " " + description + " " + reason, "description", "report");
 
@@ -174,11 +405,7 @@ public class AdminService {
         r.updates.add(new ReportUpdate(now, "EDITED", "Edited by a moderator: " + reason));
         notifications.notify(r.ownerId, admin.id, NotificationType.EDITED, r.id, true,
                 "editedByModerator", "code", r.code, "reason", reason);
-        String state = Json.str(body, "progress");
-        if (r.isPublic() && state != null && !state.equalsIgnoreCase(r.progress.name())) {
-            Object off = body.get("officialId");
-            return setProgress(admin, id, state, off instanceof Number n ? n.longValue() : null, null);
-        }
+        audit(admin, "EDITED", r.id, r.ownerId, reason);
         db.save();
         return r;
     }
@@ -196,6 +423,7 @@ public class AdminService {
         r.updates.add(new ReportUpdate(now, "DELETED", "Removed by a moderator: " + why));
         notifications.notify(r.ownerId, admin.id, NotificationType.DELETED, r.id, true,
                 "deletedByModerator", "code", r.code, "title", r.title, "reason", why);
+        audit(admin, "DELETED", r.id, r.ownerId, why);
         db.save();
         return r;
     }
@@ -216,7 +444,7 @@ public class AdminService {
         return db.officials.stream().sorted(Comparator.comparing(o -> o.name.toLowerCase())).toList();
     }
 
-    public Official addOfficial(String name, String position, String description) {
+    public Official addOfficial(User admin, String name, String position, String description) {
         String n = Validator.required(Validator.cleanText(name), "name");
         String p = Validator.required(Validator.cleanText(position), "position");
         String d = Validator.cleanText(description);
@@ -230,6 +458,7 @@ public class AdminService {
         o.position = p;
         o.description = d == null ? "" : d;
         db.officials.add(o);
+        audit(admin, "OFFICIAL_ADDED", null, null, n + " (" + p + ")");
         db.save();
         return o;
     }
@@ -237,6 +466,7 @@ public class AdminService {
     public User setSuspended(User admin, long userId, boolean suspended) {
         User u = db.userById(userId).orElseThrow(() -> ApiException.notFound("That account could not be found."));
         if (u.isAdmin()) throw ApiException.badRequest("CANNOT_SUSPEND_ADMIN", "Admin accounts cannot be suspended.", null);
+        if (u.suspended != suspended) audit(admin, suspended ? "BLOCKED" : "UNBLOCKED", null, u.id, null);
         u.suspended = suspended;
         db.save();
         return u;

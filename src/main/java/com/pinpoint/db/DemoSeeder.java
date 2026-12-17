@@ -7,6 +7,7 @@ import com.pinpoint.model.Notification;
 import com.pinpoint.model.NotificationType;
 import com.pinpoint.model.Official;
 import com.pinpoint.model.Progress;
+import com.pinpoint.model.Proof;
 import com.pinpoint.model.Reaction;
 import com.pinpoint.model.ReactionType;
 import com.pinpoint.model.Report;
@@ -22,8 +23,9 @@ import com.pinpoint.service.Messages;
 import java.util.List;
 
 /**
- * First-run data: the admin account always, plus (when seed.demo=true) two demo residents, the ten
- * San Pedro offices on the leaderboard and sample reports around the configured map centre.
+ * First-run data: the admin account always, plus (when seed.demo=true) two demo residents and sample reports
+ * around the configured map centre. The 27 barangay captains and the city offices come from {@link OfficialDirectory}.
+ * Sample resolutions carry an approved proof photo, as real ones must.
  * Sample reports are flagged "sample", and their pictures are captioned as illustrations.
  */
 public final class DemoSeeder {
@@ -36,6 +38,7 @@ public final class DemoSeeder {
     private final ImageStore images;
     private final double lat;
     private final double lng;
+    private final AppConfig config;
     private final long now = System.currentTimeMillis();
 
     private DemoSeeder(Database db, ImageStore images, AppConfig config) {
@@ -43,6 +46,7 @@ public final class DemoSeeder {
         this.images = images;
         this.lat = config.mapCenterLat;
         this.lng = config.mapCenterLng;
+        this.config = config;
     }
 
     public static void seed(Database db, AuthService auth, AppConfig config, ImageStore images) {
@@ -63,16 +67,17 @@ public final class DemoSeeder {
                 DEMO_PASSWORD, Role.USER);
         sam.createdAt -= 20 * DAY;
 
-        Official mayor = official("Mayor · San Pedro", "Office of the City Mayor", "City-wide roads and drainage response.", "Pagtugon sa mga kalsada at drainage sa buong lungsod.");
-        Official landayan = official("Captain · Landayan", "Barangay Landayan", "Sidewalk and neighborhood safety.", "Bangketa at kaligtasan ng komunidad.");
-        Official pacita = official("Captain · Pacita 1", "Barangay Pacita 1", "Streetlights and road obstructions.", "Mga poste ng ilaw at harang sa kalsada.");
-        Official engineering = official("City Engineering Office", "City of San Pedro", "Road, sidewalk and drainage repairs.", "Pagkukumpuni ng kalsada, bangketa at drainage.");
-        Official sanAntonio = official("Captain · San Antonio", "Barangay San Antonio", "Neighborhood roads and lighting.", "Mga kalsada at ilaw sa komunidad.");
-        Official environment = official("City Environment Office", "City of San Pedro", "Waste collection and clean-up.", "Pangongolekta ng basura at paglilinis.");
-        Official sanVicente = official("Captain · San Vicente", "Barangay San Vicente", "Sidewalks and drainage.", "Mga bangketa at drainage.");
-        Official cdrrmo = official("City Disaster Risk Office", "CDRRMO San Pedro", "Flooding and disaster response.", "Pagtugon sa baha at sakuna.");
-        Official nueva = official("Captain · Nueva", "Barangay Nueva", "Streetlights and public spaces.", "Mga poste ng ilaw at pampublikong lugar.");
-        Official sanRoque = official("Captain · San Roque", "Barangay San Roque", "Road obstructions and clean-up.", "Mga harang sa kalsada at paglilinis.");
+        OfficialDirectory.ensure(db, auth, config);
+        Official mayor = office("Mayor · San Pedro");
+        Official landayan = captain("Landayan");
+        Official pacita = captain("Pacita 1");
+        Official engineering = office("City Engineering Office");
+        Official sanAntonio = captain("San Antonio");
+        Official environment = office("City Environment Office");
+        Official sanVicente = captain("San Vicente");
+        Official cdrrmo = office("City Disaster Risk Office");
+        Official nueva = captain("Nueva");
+        Official sanRoque = captain("San Roque");
 
         // Open and in-progress reports.
         Report sidewalk = report(alex, Category.SIDEWALK, "Sirang sidewalk", "Pacita Ave, Brgy. Landayan",
@@ -84,15 +89,26 @@ public final class DemoSeeder {
         Report light = report(sam, Category.STREETLIGHT, "Sirang streetlight", "National Hwy, Brgy. San Antonio",
                 "Dalawang poste ng ilaw ang patay nang mahigit isang linggo. Madilim pagsapit ng 6 PM.",
                 0.0046, 0.0041, 9 * DAY, engineering);
-        report(alex, Category.ROAD, "Malalim na lubak", "A. Mabini St, Brgy. Poblacion",
+        Report pothole = report(alex, Category.ROAD, "Malalim na lubak", "A. Mabini St, Brgy. Poblacion",
                 "Malalim na lubak na napupuno ng tubig kapag umuulan. Umiiwas ang mga motorsiklo.",
-                -0.0058, -0.0047, 3 * DAY);
+                -0.0058, -0.0047, 3 * DAY, captain("Poblacion"));
         report(sam, Category.MANHOLE, "Open manhole", "Pacita Complex, Brgy. Pacita 2",
                 "Walang takip ang manhole sa tabi ng tawiran. Nilagyan lang ng sanga bilang babala.",
-                0.0009, 0.0063, DAY);
+                0.0009, 0.0063, DAY, captain("Pacita 2"));
         progress(canal, Progress.IN_PROGRESS, null, now - DAY, "Naka-schedule na ang paglilinis ng kanal.");
         progress(light, Progress.IN_PROGRESS, null, now - 2 * DAY,
                 "Naka-schedule na ang site inspection. May pansamantalang harang para sa kaligtasan.");
+        // Waiting for the admin: Captain · Pacita 1 sent proof the canal is clear.
+        proof(canal, pacita, now - 3 * HOUR, Proof.Status.SUBMITTED, true,
+                "Nilinis na ang kanal at tinanggal ang mga plastik. Wala nang bara.", null);
+        canal.updates.add(new ReportUpdate(now - 3 * HOUR, "PROOF", "Proof of repair sent by " + pacita.name + " for review."));
+        // Not resolved: the admin did not accept the first proof for the pothole.
+        progress(pothole, Progress.IN_PROGRESS, null, now - 2 * DAY, "Sinimulan na ang pag-aayos.");
+        proof(pothole, captain("Poblacion"), now - DAY - 6 * HOUR, Proof.Status.DECLINED, false,
+                "Tapos na ang patch sa lubak.", "The photo still shows the open pothole. Send a photo after the patch.");
+        pothole.progress = Progress.NOT_RESOLVED;
+        pothole.updates.add(new ReportUpdate(now - DAY, "NOT_RESOLVED",
+                "Not resolved: The photo still shows the open pothole. Send a photo after the patch."));
 
         // Resolved reports: every office has at least one, so the leaderboard can show a full Top 10.
         Report waste = resolved(sam, Category.OBSTRUCTION, "Basura sa bangketa", "Rizal St, Brgy. San Vicente",
@@ -164,20 +180,41 @@ public final class DemoSeeder {
                 "user", sam.username, "code", sidewalk.code, "text", "Dito rin kami dumadaan. Salamat sa pag-pin!");
         inbox(alex, NotificationType.REACTION, sidewalk, now - 2 * 60 * 1000L, "reaction", "user", sam.username, "code", sidewalk.code);
         inbox(alex, NotificationType.REJECTED, rejected, now - DAY, "rejected", "code", rejected.code, "reason", rejected.rejectReason);
-        inbox(alex, NotificationType.TAG, post, post.resolvedAt, "resolved", "official", mayor.name, "code", post.code);
+        inbox(alex, NotificationType.TAG, post, post.resolvedAt, "resolvedProof", "official", mayor.name, "code", post.code);
+        User landayanAccount = db.accountOf(landayan.id).orElseThrow();
+        inbox(landayanAccount, NotificationType.TASK, sidewalk, sidewalk.verifiedAt, "taggedVerified",
+                "code", sidewalk.code, "title", sidewalk.title);
+        for (User admin : db.admins()) {
+            inbox(admin, NotificationType.PROOF, canal, now - 3 * HOUR, "proofSubmitted", "official", pacita.name, "code", canal.code);
+        }
 
         db.save();
     }
 
-    private Official official(String name, String position, String description, String descriptionFil) {
-        Official o = new Official();
-        o.id = db.newOfficialId();
-        o.name = name;
-        o.position = position;
-        o.description = description;
-        o.descriptionFil = descriptionFil;
-        db.officials.add(o);
-        return o;
+    private Official captain(String barangay) {
+        return db.captainOf(barangay).orElseThrow();
+    }
+
+    private Official office(String name) {
+        return db.officials.stream().filter(o -> o.name.equals(name)).findFirst().orElseThrow();
+    }
+
+    /** A sample proof photo: "after repair" when it was accepted, the unfixed scene when it was not. */
+    private void proof(Report r, Official by, long at, Proof.Status status, boolean fixed, String note, String reviewNote) {
+        Proof p = new Proof();
+        p.id = db.newProofId();
+        p.officialId = by.id;
+        p.userId = db.accountOf(by.id).map(u -> u.id).orElse(0L);
+        p.photoFile = images.savePng(fixed ? DemoPhotos.fixedPng(r.category, r.id) : DemoPhotos.png(r.category, r.id + 99));
+        p.note = note;
+        p.submittedAt = at;
+        p.status = status;
+        p.sample = true;
+        if (status != Proof.Status.SUBMITTED) {
+            p.reviewedAt = Math.min(now, at + 2 * HOUR);
+            p.reviewNote = reviewNote;
+        }
+        r.proofs.add(p);
     }
 
     /** A verified sample report with an illustration, {@code age} ago, offset from the map centre. */
@@ -215,12 +252,14 @@ public final class DemoSeeder {
         return r;
     }
 
-    private static void progress(Report r, Progress p, Official by, long at, String text) {
+    private void progress(Report r, Progress p, Official by, long at, String text) {
         r.progress = p;
         r.updatedAt = Math.max(r.updatedAt, at);
         if (p == Progress.RESOLVED) {
             r.resolvedAt = at;
             r.resolvedByOfficialId = by.id;
+            proof(r, by, at - 2 * HOUR, Proof.Status.APPROVED, true, "Naayos na. Narito ang larawan pagkatapos ng repair.", null);
+            r.updates.add(new ReportUpdate(at - 2 * HOUR, "PROOF", "Proof of repair sent by " + by.name + " for review."));
             r.updates.add(new ReportUpdate(at, "RESOLVED", "Resolved. Credited to " + by.name + " (" + by.position + ")."));
         } else if (text != null) {
             r.updates.add(new ReportUpdate(at, "PROGRESS", text));

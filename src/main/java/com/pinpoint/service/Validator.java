@@ -23,7 +23,8 @@ public final class Validator {
             Map.entry("locationText", "location"), Map.entry("category", "hazard type"),
             Map.entry("customHazard", "hazard name"), Map.entry("photo", "photo"), Map.entry("text", "comment"),
             Map.entry("reason", "reason"), Map.entry("code", "verification code"), Map.entry("url", "link"),
-            Map.entry("name", "name"), Map.entry("position", "position"));
+            Map.entry("name", "name"), Map.entry("position", "position"), Map.entry("note", "note"),
+            Map.entry("officials", "official"));
 
     private Validator() { }
 
@@ -47,6 +48,48 @@ public final class Validator {
     public static String meaningful(String value, String field) {
         if (value != null && !MEANINGFUL.matcher(value).matches()) {
             throw ApiException.badRequest("INVALID_INPUT", "Please enter a valid " + label(field) + ".", field);
+        }
+        return value;
+    }
+
+    private static final Pattern LETTERS = Pattern.compile("\\p{L}+");
+    private static final Pattern CONSONANT_RUN = Pattern.compile("[b-df-hj-np-tv-xz]{6,}");
+    private static final Pattern REPEATED_CHUNK = Pattern.compile("(\\p{L}{2,4})\\1{2,}");
+    private static final Pattern MIXED = Pattern.compile("\\p{L}+\\d+\\p{L}+");
+
+    /**
+     * QA (Drop Pin): a description must be readable words, not keyboard mashing such as
+     * "hdodgdgdhdhjshskshsjshdhdk" or "hdid74hdjd@/7/"$?hehe". Works for English, Filipino and Taglish:
+     * it looks at the shape of words (vowels, long consonant runs, repeated chunks, letters mixed with digits)
+     * rather than at a dictionary, and rejects the text when most of it looks random.
+     */
+    public static String readable(String value, String field) {
+        if (value == null || value.isBlank()) return value;
+        String text = value.toLowerCase(java.util.Locale.ROOT);
+        long symbols = text.chars().filter(c -> !Character.isLetterOrDigit(c) && !Character.isWhitespace(c)
+                && ".,!?'\"()-/:;#&%".indexOf(c) < 0).count();
+        boolean tooManySymbols = symbols * 4 > text.replaceAll("\\s", "").length();
+        String[] tokens = text.trim().split("\\s+");
+        int words = 0;
+        int odd = 0;
+        for (String token : tokens) {
+            java.util.regex.Matcher m = LETTERS.matcher(token);
+            StringBuilder letters = new StringBuilder();
+            while (m.find()) letters.append(m.group());
+            if (letters.isEmpty()) continue;          // numbers such as "2" or "#12" are fine
+            words++;
+            String w = letters.toString();
+            boolean noVowel = w.length() > 3 && !w.matches(".*[aeiouy].*");
+            boolean strange = noVowel || w.length() > 25 || CONSONANT_RUN.matcher(w).find()
+                    || REPEATED_CHUNK.matcher(w).find() || MIXED.matcher(token).find()
+                    || (token.length() > 6 && token.chars().filter(c -> !Character.isLetterOrDigit(c)).count() > 3);
+            if (strange) odd++;
+        }
+        if (tooManySymbols || words == 0 || odd * 2 >= words) {
+            String what = field.equals("description")
+                    ? "Please describe the hazard in clear words, for example \"Deep pothole beside the school gate\"."
+                    : "Please type the " + label(field) + " in clear words.";
+            throw ApiException.badRequest("UNCLEAR_TEXT", what, field);
         }
         return value;
     }

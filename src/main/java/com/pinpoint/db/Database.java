@@ -1,5 +1,6 @@
 package com.pinpoint.db;
 
+import com.pinpoint.model.AuditEntry;
 import com.pinpoint.model.Comment;
 import com.pinpoint.model.Notification;
 import com.pinpoint.model.Official;
@@ -35,6 +36,7 @@ public class Database {
     public final List<Reaction> reactions = new ArrayList<>();
     public final List<Notification> notifications = new ArrayList<>();
     public final List<Official> officials = new ArrayList<>();
+    public final List<AuditEntry> audit = new ArrayList<>();     // admin activity log
 
     private long nextUserId = 1;
     private long nextReportId = 1;
@@ -43,6 +45,8 @@ public class Database {
     private long nextNotificationId = 1;
     private long nextOfficialId = 1;
     private long nextNewsId = 1;
+    private long nextAuditId = 1;
+    private long nextProofId = 1;
 
     private final Path file;
 
@@ -63,6 +67,8 @@ public class Database {
     public long newNotificationId() { return nextNotificationId++; }
     public long newOfficialId() { return nextOfficialId++; }
     public long newNewsId() { return nextNewsId++; }
+    public long newAuditId() { return nextAuditId++; }
+    public long newProofId() { return nextProofId++; }
 
     // ------------------------------------------------------------------ lookups
 
@@ -93,6 +99,21 @@ public class Database {
         return officials.stream().filter(o -> o.id == id).findFirst();
     }
 
+    /** The captain of a barangay (exact name from the barangay list). */
+    public Optional<Official> captainOf(String barangay) {
+        if (barangay == null) return Optional.empty();
+        return officials.stream().filter(o -> barangay.equalsIgnoreCase(o.barangay)).findFirst();
+    }
+
+    /** The account an official signs in with. */
+    public Optional<User> accountOf(long officialId) {
+        return users.stream().filter(u -> u.officialId != null && u.officialId == officialId).findFirst();
+    }
+
+    public List<User> admins() {
+        return users.stream().filter(User::isAdmin).toList();
+    }
+
     public Optional<Comment> commentById(long id) {
         return comments.stream().filter(c -> c.id == id).findFirst();
     }
@@ -105,13 +126,14 @@ public class Database {
                 "counters", Json.obj(
                         "user", nextUserId, "report", nextReportId, "reportNumber", nextReportNumber,
                         "comment", nextCommentId, "notification", nextNotificationId,
-                        "official", nextOfficialId, "news", nextNewsId),
+                        "official", nextOfficialId, "news", nextNewsId, "audit", nextAuditId, "proof", nextProofId),
                 "users", users.stream().map(User::toMap).toList(),
                 "reports", reports.stream().map(Report::toMap).toList(),
                 "comments", comments.stream().map(Comment::toMap).toList(),
                 "reactions", reactions.stream().map(Reaction::toMap).toList(),
                 "notifications", notifications.stream().map(Notification::toMap).toList(),
-                "officials", officials.stream().map(Official::toMap).toList());
+                "officials", officials.stream().map(Official::toMap).toList(),
+                "audit", audit.stream().map(AuditEntry::toMap).toList());
         try {
             Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
             Files.writeString(tmp, Json.write(root), StandardCharsets.UTF_8);
@@ -132,11 +154,14 @@ public class Database {
         nextNotificationId = Json.lng(c, "notification", 1);
         nextOfficialId = Json.lng(c, "official", 1);
         nextNewsId = Json.lng(c, "news", 1);
+        nextAuditId = Json.lng(c, "audit", 1);
+        nextProofId = Json.lng(c, "proof", 1);
         for (Map<String, Object> m : Json.list(root, "users")) users.add(User.fromMap(m));
         for (Map<String, Object> m : Json.list(root, "reports")) reports.add(Report.fromMap(m));
         for (Map<String, Object> m : Json.list(root, "comments")) comments.add(Comment.fromMap(m));
         for (Map<String, Object> m : Json.list(root, "reactions")) reactions.add(Reaction.fromMap(m));
         for (Map<String, Object> m : Json.list(root, "notifications")) notifications.add(Notification.fromMap(m));
         for (Map<String, Object> m : Json.list(root, "officials")) officials.add(Official.fromMap(m));
+        for (Map<String, Object> m : Json.list(root, "audit")) audit.add(AuditEntry.fromMap(m));
     }
 }

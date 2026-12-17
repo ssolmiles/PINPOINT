@@ -54,14 +54,14 @@ public class LeaderboardService {
                 && r.resolvedByOfficialId == officialId && r.resolvedAt >= since;
     }
 
-    /** Officials ordered by resolutions (then faster average fix, then name). */
+    /** Officials ordered by resolutions (then faster average fix, then name). Hidden officials are left out. */
     private List<Tally> ranking(String period) {
         long since = since(period);
         Map<Long, Tally> byOfficial = new LinkedHashMap<>();
         for (Report r : db.reports) {
             if (r.resolvedByOfficialId == null || !resolvedBy(r, r.resolvedByOfficialId, since)) continue;
             Official o = db.officialById(r.resolvedByOfficialId).orElse(null);
-            if (o == null) continue;
+            if (o == null || o.hidden) continue;
             Tally t = byOfficial.computeIfAbsent(o.id, k -> new Tally());
             t.official = o;
             t.resolutions++;
@@ -75,7 +75,8 @@ public class LeaderboardService {
         return sorted;
     }
 
-    public Map<String, Object> top(String rawPeriod) {
+    /** The board; a moderator also gets the officials hidden from it, so they can be shown again. */
+    public Map<String, Object> top(String rawPeriod, boolean moderator) {
         String period = period(rawPeriod);
         List<Object> rows = new ArrayList<>();
         boolean sample = false;
@@ -93,7 +94,13 @@ public class LeaderboardService {
                     "avgDaysToResolve", Math.round((double) t.totalDays / t.resolutions * 10) / 10.0,
                     "badge", rank == 1 ? LEADER : RESPONDER));
         }
-        return Json.obj("period", period, "rows", rows, "sample", sample);
+        Map<String, Object> out = Json.obj("period", period, "rows", rows, "sample", sample);
+        if (moderator) {
+            List<Object> hidden = new ArrayList<>();
+            for (Official o : db.officials) if (o.hidden) hidden.add(Json.obj("officialId", o.id, "name", o.name, "position", o.position));
+            out.put("hidden", hidden);
+        }
+        return out;
     }
 
     public OfficialRecord official(long id, String rawPeriod) {

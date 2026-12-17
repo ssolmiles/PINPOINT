@@ -7,11 +7,14 @@ import com.pinpoint.model.HazardLevel;
 import com.pinpoint.model.NewsLink;
 import com.pinpoint.model.Notification;
 import com.pinpoint.model.Official;
+import com.pinpoint.model.Progress;
+import com.pinpoint.model.Proof;
 import com.pinpoint.model.ReactionType;
 import com.pinpoint.model.Report;
 import com.pinpoint.model.ReportStatus;
 import com.pinpoint.model.ReportUpdate;
 import com.pinpoint.model.User;
+import com.pinpoint.service.AdminService;
 import com.pinpoint.service.Hazard;
 import com.pinpoint.service.InteractionService;
 import com.pinpoint.service.LeaderboardService;
@@ -41,11 +44,30 @@ public class Views {
     }
 
     public Map<String, Object> me(User u, long unread) {
+        Official o = u.isOfficial() ? db.officialById(u.officialId).orElse(null) : null;
         return Json.obj(
                 "id", u.id, "email", u.email, "name", u.fullName(), "username", u.publicName(), "address", u.address,
-                "street", Places.streetOf(u.address), "barangay", Places.barangayOf(u.address), "role", u.role,
-                "isAdmin", u.isAdmin(), "language", u.language, "theme", u.theme, "suspended", u.suspended,
+                "street", Places.streetOf(u.address), "barangay", o != null ? o.barangay : Places.barangayOf(u.address),
+                "role", u.role, "isAdmin", u.isAdmin(), "isOfficial", o != null, "isResident", u.isResident(),
+                "official", o == null ? null : o.toMap(),
+                "language", u.language, "theme", u.theme, "suspended", u.suspended,
                 "createdAt", u.createdAt, "unread", unread);
+    }
+
+    /** Approved proof is public; proof still in review, or declined, is for the admin and the official who sent it. */
+    public static boolean canSeeProof(User viewer, Report r, Proof p) {
+        if (viewer == null) return false;
+        if (viewer.isAdmin()) return true;
+        if (viewer.officialId != null && viewer.officialId == p.officialId) return true;
+        return p.status == Proof.Status.APPROVED && r.isPublic();
+    }
+
+    private Map<String, Object> proof(Proof p) {
+        return Json.obj("id", p.id, "officialId", p.officialId,
+                "official", db.officialById(p.officialId).map(o -> o.name).orElse("Former official"),
+                "photoUrl", p.photoFile == null ? null : "/uploads/" + p.photoFile, "note", p.note,
+                "submittedAt", p.submittedAt, "status", p.status, "reviewedAt", p.reviewedAt, "reviewNote", p.reviewNote,
+                "sample", p.sample);
     }
 
     /** Public display name: the account's username (QA: citizen names), never the email or address. */
@@ -55,7 +77,9 @@ public class Views {
 
     private List<Object> tagged(Report r) {
         List<Object> out = new ArrayList<>();
-        for (long id : r.taggedOfficialIds) db.officialById(id).ifPresent(o -> out.add(Json.obj("id", o.id, "name", o.name)));
+        for (long id : r.taggedOfficialIds) {
+            db.officialById(id).ifPresent(o -> out.add(Json.obj("id", o.id, "name", o.name, "barangay", o.barangay)));
+        }
         return out;
     }
 
@@ -81,6 +105,7 @@ public class Views {
         m.put("photoRemoved", r.photoRemoved);
         m.put("status", r.status);
         m.put("statusLabel", r.status.label);
+        m.put("stage", AdminService.stage(r));
         m.put("progress", r.progress);
         m.put("progressLabel", r.progress.label);
         m.put("level", level);
@@ -99,6 +124,16 @@ public class Views {
         m.put("reporter", displayName(r.ownerId));
         m.put("views", r.views);
         m.put("tagged", tagged(r));
+        m.put("assignedToMe", viewer != null && viewer.officialId != null && r.taggedOfficialIds.contains(viewer.officialId));
+        Proof waiting = r.waitingProof();
+        m.put("proofWaiting", waiting != null && canSeeProof(viewer, r, waiting));
+        Proof approved = r.progress == Progress.RESOLVED ? r.approvedProof() : null;
+        m.put("afterPhotoUrl", approved == null || approved.photoFile == null ? null : "/uploads/" + approved.photoFile);
+        if (r.progress == Progress.NOT_RESOLVED) {
+            ReportUpdate why = null;
+            for (ReportUpdate u : r.updates) if ("NOT_RESOLVED".equals(u.kind)) why = u;
+            m.put("notResolvedReason", why == null ? null : why.text.replaceFirst("^Not resolved: ", ""));
+        }
         if (r.status == ReportStatus.DELETED) m.put("deletedAt", r.deletedAt);
         if (viewer != null && viewer.isAdmin()) {
             m.put("ownerId", r.ownerId);
@@ -139,6 +174,9 @@ public class Views {
                         "canRemove", viewer != null && (viewer.isAdmin() || viewer.id == n.addedBy)));
             }
             m.put("newsLinks", links);
+            List<Object> proofs = new ArrayList<>();
+            for (Proof p : r.proofs) if (canSeeProof(viewer, r, p)) proofs.add(proof(p));
+            m.put("proofs", proofs);
         }
         return m;
     }

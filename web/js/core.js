@@ -85,6 +85,9 @@ export const notice = (message, kind = '') =>
  * Shows an API error the way the design does: the notice goes into the form's [data-msg] slot
  * (replacing whatever note sits there) and the field it concerns gets a red border.
  */
+/** No connection, or a fault on the server: nothing the user typed is wrong, so offer to send it again. */
+export const canRetry = (err) => err instanceof ApiError && (err.status === 0 || err.status >= 500);
+
 export function showFormError(form, err) {
   clearFormErrors(form);
   const message = err instanceof ApiError ? errorText(err.error) : (err?.message || t('somethingWrong'));
@@ -93,6 +96,15 @@ export function showFormError(form, err) {
   render(box, notice(message));
   const el = box.firstElementChild;
   el.classList.add('form-error');
+  if (canRetry(err)) {
+    // QA: a failed submission says what happened and offers to try again; the form keeps what was typed.
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'retry';
+    again.textContent = t('tryAgain');
+    again.addEventListener('click', () => form.requestSubmit());
+    el.querySelector('span').append(document.createElement('br'), again);
+  }
   if (slot) {
     slot.hidden = true;
     slot.after(el);
@@ -127,6 +139,13 @@ export function onSubmit(form, action) {
   });
 }
 
+/** In a horizontally scrolling tab row, brings the selected tab into view (it may start off-screen on phones). */
+export function revealSelectedTab(row) {
+  const on = row?.querySelector('[aria-pressed="true"]');
+  if (!on || row.scrollWidth <= row.clientWidth) return;
+  row.scrollLeft += on.getBoundingClientRect().left - row.getBoundingClientRect().left - 16;
+}
+
 /** Disables a button while an async action runs. */
 export async function busy(button, fn) {
   if (button) button.disabled = true;
@@ -150,7 +169,77 @@ export function toast(message, kind = '') {
 }
 
 export function toastError(err) {
-  toast(err instanceof ApiError ? errorText(err.error) : t('somethingWrong'), 'error');
+  toast(err instanceof ApiError ? errorText(err.error) : (err?.message || t('somethingWrong')), 'error');
+}
+
+/**
+ * A list or page that could not load: the reason (offline, server problem, ...) and a Try again button,
+ * instead of an empty screen. retry() runs the same load again.
+ */
+export function loadFailed(el, err, retry) {
+  const message = err instanceof ApiError ? errorText(err.error) : t('somethingWrong');
+  render(el, html`<section class="card center load-failed" role="alert">
+    <div class="h17">${canRetry(err) || !(err instanceof ApiError) ? t('loadFailed') : message}</div>
+    <p class="desc">${canRetry(err) ? message : t('loadFailedBody')}</p>
+    <button class="btn btn-secondary mt" type="button">${ic('refresh', 18)}${t('tryAgain')}</button></section>`);
+  el.querySelector('button').addEventListener('click', (e) => busy(e.currentTarget, retry));
+}
+
+/**
+ * Pull to refresh (QA: like Facebook): on a touch screen, drag down from the top of the page to reload it.
+ * onRefresh is an async function. Works on the element of the current screen, so it ends with the screen.
+ */
+export function pullToRefresh(el, onRefresh) {
+  const bar = document.createElement('div');
+  bar.className = 'ptr';
+  bar.setAttribute('aria-hidden', 'true');
+  render(bar, html`${ic('refresh', 18)}<span></span>`);
+  el.prepend(bar);
+  let startY = null;
+  let pulled = 0;
+  let running = false;
+  const show = (px, text) => {
+    bar.style.height = px + 'px';
+    bar.classList.toggle('ready', px >= 64);
+    bar.querySelector('span').textContent = text;
+  };
+  el.addEventListener('touchstart', (e) => {
+    startY = !running && window.scrollY <= 0 && !document.documentElement.classList.contains('modal-open') ? e.touches[0].clientY : null;
+    pulled = 0;
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    if (startY === null) return;
+    pulled = Math.max(0, Math.min(96, (e.touches[0].clientY - startY) * 0.5));
+    show(pulled, pulled >= 64 ? t('releaseToRefresh') : t('pullToRefresh'));
+  }, { passive: true });
+  el.addEventListener('touchend', async () => {
+    if (startY === null) return;
+    startY = null;
+    if (pulled < 64) { show(0, ''); return; }
+    running = true;
+    show(48, t('refreshing'));
+    bar.classList.add('spin');
+    try { await onRefresh(); } finally {
+      running = false;
+      bar.classList.remove('spin');
+      show(0, '');
+    }
+  });
+}
+
+/** Refresh button for a page header: spins while onRefresh runs. */
+export function refreshButton(onRefresh) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'refresh-btn';
+  b.setAttribute('aria-label', t('refresh'));
+  b.title = t('refresh');
+  render(b, html`${ic('refresh', 18)}<span>${t('refresh')}</span>`);
+  b.addEventListener('click', () => busy(b, async () => {
+    b.classList.add('spin');
+    try { await onRefresh(); } finally { b.classList.remove('spin'); }
+  }));
+  return b;
 }
 
 /** Confirmation dialog (design 06): warning badge, title, text, then Cancel above the confirm button. */
@@ -193,16 +282,21 @@ export function openSheet(content, { label = '', onClose } = {}) {
   const app = document.getElementById('app');
   app.inert = true;
   document.documentElement.classList.add('modal-open');
-  const close = () => {
+  const close = (e) => {
+    if (!scrim.isConnected) return;
     app.inert = false;
     document.documentElement.classList.remove('modal-open');
     scrim.remove();
     document.removeEventListener('keydown', onKey);
+    window.removeEventListener('hashchange', close);
+    if (e?.type === 'hashchange') return; // the next page takes over; no focus return or close callback
     prevFocus?.focus?.();
     onClose?.();
   };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
+  // Leaving the page (browser Back, a link) closes the sheet so it never stays over the next page.
+  window.addEventListener('hashchange', close);
   scrim.addEventListener('click', (e) => { if (e.target === scrim || e.target.closest('[data-close]')) close(); });
   sheet.tabIndex = -1;
   sheet.focus();
@@ -232,15 +326,25 @@ export const dateTime = (ms) => `${shortDate(ms)}, ${new Date(ms).toLocaleTimeSt
 export const days = (n) => t(n === 1 ? 'oneDay' : 'days', { n });
 
 // ---------------------------------------------------------------- status chips
-const LEVEL = { LONG_UNRESOLVED: ['red', 'longUnresolved'], IN_PROGRESS: ['amber', 'inProgress'], RESOLVED: ['green', 'resolved'] };
+// Four pin colours: red long unresolved (8+ days), orange unresolved (first week), yellow ("amber") in progress, green resolved.
+const LEVEL = { LONG_UNRESOLVED: ['red', 'longUnresolved'], UNRESOLVED: ['orange', 'unresolved'], IN_PROGRESS: ['amber', 'inProgress'],
+  RESOLVED: ['green', 'resolved'] };
+const STAGE = { PENDING: ['pending', 'pending'], VERIFIED: ['green', 'verified'], IN_PROGRESS: ['amber', 'inProgress'],
+  RESOLVED: ['green', 'resolved'], NOT_RESOLVED: ['orange', 'notResolved'], REJECTED: ['red', 'notAdmitted'], DELETED: ['grey', 'deleted'] };
 const STATUS = { PENDING: ['pending', 'pending'], VERIFIED: ['green', 'verified'], REJECTED: ['red', 'notAdmitted'], DELETED: ['grey', 'deleted'] };
 
-/** Chip with the pin icon (never colour alone). kind: pending | red | amber | green | grey */
+/** Chip with the pin icon (never colour alone). kind: pending | red | orange | amber | green | grey */
 export const chip = (kind, label, size = '') => html`<span class="status ${kind} ${size}">${ic('pin', size ? 14 : 16)}${label}</span>`;
 
 /** Hazard state of a public report: Long unresolved / In progress / Resolved. */
 export function levelChip(r, size) {
-  const [kind, key] = LEVEL[r.level] || LEVEL.IN_PROGRESS;
+  const [kind, key] = LEVEL[r.level] || LEVEL.UNRESOLVED;
+  return chip(kind, t(key), size);
+}
+
+/** Where a report is in Admin Mode's flow: Pending, Verified, In progress, Resolved, Not resolved, Not admitted, Deleted. */
+export function stageChip(r, size) {
+  const [kind, key] = STAGE[r.stage] || STAGE.PENDING;
   return chip(kind, t(key), size);
 }
 
@@ -252,24 +356,38 @@ export function statusChip(r, size) {
 }
 
 // ---------------------------------------------------------------- device helpers
-/** Reads an image file into a data URL after checking type and size. */
+/**
+ * Reads an image file into a data URL after checking it (QA: proper messages for an invalid photo):
+ * JPG or PNG, within the size limit, a picture the browser can actually open, and big enough to show a hazard.
+ */
 export function readPhoto(file, maxBytes) {
   return new Promise((resolve, reject) => {
     if (!['image/jpeg', 'image/png'].includes(file.type)) return reject(new Error(t('photoType')));
     if (file.size > maxBytes) return reject(new Error(t('photoTooBig')));
+    if (file.size === 0) return reject(new Error(t('photoUnreadable')));
     const fr = new FileReader();
-    fr.onload = () => resolve(fr.result);
-    fr.onerror = () => reject(new Error(t('somethingWrong')));
+    fr.onload = () => {
+      const img = new Image();
+      img.onload = () => (img.naturalWidth < 200 || img.naturalHeight < 200
+        ? reject(new Error(t('photoTooSmall'))) : resolve(fr.result));
+      img.onerror = () => reject(new Error(t('photoUnreadable')));
+      img.src = fr.result;
+    };
+    fr.onerror = () => reject(new Error(t('photoUnreadable')));
     fr.readAsDataURL(file);
   });
 }
 
+/**
+ * The device location. Rejects with an Error whose message says why, in the user's language
+ * (QA: a clear message when location permission is off).
+ */
 export function currentPosition() {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('unsupported'));
+    if (!navigator.geolocation || !window.isSecureContext) return reject(new Error(t('locUnsupported')));
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      reject,
+      (e) => reject(new Error(t(e.code === 1 ? 'locDenied' : e.code === 3 ? 'locTimeout' : 'locUnavailable'))),
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
   });
 }

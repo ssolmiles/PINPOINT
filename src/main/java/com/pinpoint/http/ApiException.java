@@ -10,6 +10,8 @@ public class ApiException extends RuntimeException {
     public final int status;
     public final String code;
     public final String field;
+    /** Extra data for the browser, e.g. the matching reports for POSSIBLE_DUPLICATE. Optional. */
+    public transient Object details;
 
     public ApiException(int status, String code, String message) {
         this(status, code, message, null);
@@ -28,6 +30,11 @@ public class ApiException extends RuntimeException {
 
     public static ApiException notFound(String message) {
         return new ApiException(404, "NOT_FOUND", message);
+    }
+
+    public ApiException withDetails(Object details) {
+        this.details = details;
+        return this;
     }
 
     public static ApiException forbidden(String message) {
