@@ -1,4 +1,7 @@
 # PINPOINT
+## Team
+- Joshua Abalo: Lead developer ([@joshxaaaaaa](https://github.com/his-username))
+- Geres Maria Gutierrez: Contributor
 
 **A Web-Based Citizen Reporting and Public Hazard Mapping System for Smart Community Safety and Accountability**
 
