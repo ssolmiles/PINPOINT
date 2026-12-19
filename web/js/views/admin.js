@@ -7,7 +7,7 @@ import {
 } from '../core.js';
 import { readFilter, filterQuery, applyFilter, filterBar, wireFilterBar } from './filters.js';
 import { t } from '../i18n.js';
-import { state, go, replaceRoute, subbar, pageHead, wireBack, bottomNav, photo, emptyState, placeFields, reactionCount, taggedNames } from './shared.js';
+import { state, go, replaceRoute, subbar, pageHead, wireBack, bottomNav, photo, emptyState, placeFields, reactionCount, taggedNames, handleTag } from './shared.js';
 import { proofItem } from './official.js';
 
 const brgy = (r) => (r.barangay ? `Brgy. ${r.barangay}` : r.locationText);
@@ -189,7 +189,7 @@ const USER_KINDS = [['all', 'allAccounts'], ['residents', 'residents'], ['offici
 function userItem(u) {
   const role = u.isAdmin ? chip('green', t('administrator'), 'sm') : u.role === 'OFFICIAL' ? chip('amber', t('officialRole'), 'sm') : chip('grey', t('resident'), 'sm');
   return html`<section class="card soft admin-item">
-    <div class="row between"><span class="h17">${u.name}</span><span class="meta-row" style="margin:0">${role}
+    <div class="row between"><span class="h17">${u.name}${handleTag(u.handle)}</span><span class="meta-row" style="margin:0">${role}
       ${u.suspended ? chip('red', t('blocked'), 'sm') : ''}</span></div>
     <div class="meta" style="margin-top:8px;font-size:12px">${u.role === 'OFFICIAL' ? `${u.position} · ${u.email}`
       : html`${u.barangay ? `Brgy. ${u.barangay} · ` : ''}${t('memberSince', { date: shortDate(u.createdAt) })}`}</div>
@@ -242,7 +242,7 @@ export async function usersView(root, { query }) {
 const ACTION_ICON = { VERIFIED: 'check', REJECTED: 'warning', EDITED: 'edit', DELETED: 'trash', RESOLVED: 'check',
   IN_PROGRESS: 'refresh', REOPENED: 'refresh', NOT_RESOLVED: 'warning', PROOF_DECLINED: 'warning', BLOCKED: 'ban', UNBLOCKED: 'user',
   OFFICIAL_ADDED: 'plus', LB_HIDDEN: 'eyeOff', LB_SHOWN: 'eye',
-  REGISTERED: 'user', SIGNED_IN: 'user', SIGNED_OUT: 'user', PASSWORD_RESET: 'shield',
+  REGISTERED: 'user', PROFILE_UPDATED: 'user', SIGNED_IN: 'user', SIGNED_OUT: 'user', PASSWORD_RESET: 'shield',
   REPORT_SUBMITTED: 'pin', REPORT_EDITED: 'edit', REPORT_DELETED: 'trash',
   COMMENTED: 'message', COMMENT_DELETED: 'trash', COMMENT_REMOVED: 'trash', WORK_STARTED: 'refresh', PROOF_SENT: 'camera' };
 /** Audit trail (QA, Josh): every role's actions, grouped by kind. */
@@ -250,7 +250,7 @@ const ACTION_GROUPS = {
   reports: ['REPORT_SUBMITTED', 'REPORT_EDITED', 'REPORT_DELETED', 'VERIFIED', 'REJECTED', 'EDITED', 'DELETED', 'IN_PROGRESS', 'REOPENED'],
   resolution: ['WORK_STARTED', 'PROOF_SENT', 'RESOLVED', 'NOT_RESOLVED', 'PROOF_DECLINED'],
   comments: ['COMMENTED', 'COMMENT_DELETED', 'COMMENT_REMOVED'],
-  users: ['REGISTERED', 'PASSWORD_RESET', 'BLOCKED', 'UNBLOCKED', 'OFFICIAL_ADDED'],
+  users: ['REGISTERED', 'PROFILE_UPDATED', 'PASSWORD_RESET', 'BLOCKED', 'UNBLOCKED', 'OFFICIAL_ADDED'],
   access: ['SIGNED_IN', 'SIGNED_OUT'],
   leaderboard: ['LB_HIDDEN', 'LB_SHOWN'],
 };
@@ -450,7 +450,7 @@ export async function reviewView(root, { params }) {
         <ul class="check-list" id="image-checks">${IMAGE_CHECKS.map((k) => html`<li><label><input type="checkbox">${t(k)}</label></li>`)}</ul></section>
       <section class="card"><div class="h15">${t('userEligibility')}</div>
         <ul class="check-list">${el.checks.map((c) => html`<li class="${c.ok ? '' : 'bad'}">${ic(c.ok ? 'check' : 'x', 16)}${t('elig_' + c.key, { n: c.n })}</li>`)}</ul>
-        <div class="row between" style="margin-top:12px"><span class="meta" style="font-size:12px">${el.submitterName} · ${t('reportsN', { n: el.submitterReports })}</span>
+        <div class="row between" style="margin-top:12px"><span class="meta" style="font-size:12px">${el.submitterName}${el.submitterHandle ? ` (${el.submitterHandle})` : ''} · ${t('reportsN', { n: el.submitterReports })}</span>
           ${el.submitterId ? html`<a class="inline-link small" href="#/admin/block/${el.submitterId}?report=${r.id}">${el.submitterSuspended ? t('unblockUser') : t('blockUser')}</a>` : ''}</div>
       </section>
       ${similar.length ? html`<section class="card dup-card"><div class="h15">${ic('warning', 18)} ${t('possibleDuplicates')}</div>
@@ -517,7 +517,7 @@ export async function blockView(root, { params, query }) {
     back, title: u.suspended ? t('unblockTitle') : t('blockTitle'), subtitle: t('blockLead'), nav: false,
     body: html`${u.suspended ? '' : notice(t('blockWarn'))}
       <section class="card" style="margin-bottom:16px">
-        <div class="h17">${u.name}</div>
+        <div class="h17">${u.name}${handleTag(u.handle)}</div>
         <p class="desc">${u.suspended ? t('unblockBody') : t('blockBody')}</p>
         <p class="small" style="margin:12px 0 0;font-weight:600;color:var(--heading)">${t('blockReason', { n: data.reports.filter((r) => r.status === 'REJECTED').length })}</p>
         <p class="desc">${t('blockReview')}</p>
@@ -542,7 +542,7 @@ export async function userReportsView(root, { params }) {
   shell(root, {
     title: t('byUserTitle'), subtitle: t('byUserLead'),
     body: html`<section class="card">
-        <div class="h17">${u.name}</div>
+        <div class="h17">${u.name}${handleTag(u.handle)}</div>
         <div class="meta" style="margin-top:8px;font-size:12px">${t('reportsN', { n: reports.length })}${u.barangay ? ` · Brgy. ${u.barangay}` : ''}</div>
         <div class="meta-row">${u.suspended ? chip('red', t('blocked')) : chip('green', t('active'))}
           ${u.isAdmin ? '' : html`<a class="inline-link small" href="#/admin/block/${u.id}">${u.suspended ? t('unblockUser') : t('blockUser')}</a>`}</div>

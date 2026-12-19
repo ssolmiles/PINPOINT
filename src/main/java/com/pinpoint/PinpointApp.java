@@ -62,6 +62,7 @@ public final class PinpointApp {
         Barangays.load(config.webDir.resolve("assets/san-pedro-barangays.json"));
         DemoSeeder.seed(db, auth, config, images);
         DemoSeeder.placeSamplesInBarangays(db);
+        DemoSeeder.nameDemoResidents(db);
         OfficialDirectory.ensure(db, auth, config);   // the 27 barangay captains and city offices, with accounts
 
         Router router = new Router(db, sessions, new StaticFileHandler(config.webDir));

@@ -147,7 +147,7 @@ Request: put the admin's report process in order, split user management and the 
 | # | Item | What changed |
 |---|---|---|
 | 43 | **Password rule** | At least 8 characters (64 at most) with an uppercase letter, a lowercase letter, a number and one of `! @ # $ % & * _ - + /`. Checked on the server for registration and resets, each rule with its own message (*PASSWORD_UPPER*, *PASSWORD_SPECIAL*…). The form shows a live checklist that ticks each rule. Existing accounts keep their passwords. |
-| 44 | **Feed and admin filters** | One *Filter & sort* sheet for the feed and Admin Mode › Reports, grouped into **Days** (Longest, Shortest), **Status** (All, Unresolved, Long unresolved, In progress, Resolved), **Popularity** (Most comments, Most views, Most reacted, Needs attention) and **Date reported** (from/to). Chosen filters show as chips with *Clear all*; they stay in the address. Admin Mode gained an **All reports** tab. |
+| 44 | **Feed and admin filters** | One *Filter & sort* sheet for the feed and Admin Mode › Reports, grouped into **Days** (Longest, Shortest), **Status** (All, Unresolved, Long unresolved, In progress, Resolved), **Popularity** (Most comments, Most views, Most reacted; *Needs attention* was removed on 19 December) and **Date reported** (from/to). Chosen filters show as chips with *Clear all*; they stay in the address. Admin Mode gained an **All reports** tab. |
 | 45 | **Leaderboard** | Four boards, each a **Top 10**: Resolved, **Unresolved**, **In progress**, **Long unresolved**. Periods Today / This week / This month / All time plus **Dates** (from–to, reversed dates refused). An official's own page uses the same range. |
 | 46 | **Admin cannot edit residents' reports** | The admin edit screen and `PUT /api/admin/reports/{id}` are gone; the feed card keeps only *Remove from feed*. Only the owner edits, and only until work starts (*EDIT_LOCKED* once In progress or Resolved). |
 | 47 | **Officials locked once In progress** | *Assign* on an In-progress report is refused (*ASSIGNMENT_LOCKED*), and after verification the resident's edit keeps the tagged officials. The edit form shows a locked row instead of the tag button. |
@@ -169,4 +169,23 @@ Request: put the admin's report process in order, split user management and the 
 
 - **MySQL:** run `db/mysql/setup.sql` as root (it asks for your root password), then set `db.type=mysql` in `config/pinpoint.properties` and start with `run.bat`. Your existing `data/pinpoint-db.json` is copied in on that first start; the file is left as it was.
 - **Decide:** whether the Long unresolved board should also count In-progress reports older than 8 days (it now counts only reports nobody has started, matching the red pin).
+
+## Mari (revision D) and the Needs attention filter (19 December 2026)
+
+Mari's testing passed the Revision D items (MySQL, audit trails, filters, leaderboard, blocking, map layout, user–admin updates). Two fixes were asked for, plus one request from the team:
+
+| # | Item | What changed |
+|---|---|---|
+| 55 | **Separate Display Name** | *Create Account* now asks for a **Display name** (e.g. *Sara Cruz*) above the **Username** (the @handle, e.g. *@sara_convicted*). They are stored separately. The display name appears with the @username on the Account page, comments, notifications (*"Sara Cruz commented on your report…"*), the admin's User management (searchable by name), report review and the Activity log. Residents can change it in **Settings › Profile**; the change is logged (*changed their display name*, with old → new). Rules: 2–40 letters and spaces, dots, hyphens and apostrophes allowed (*María Dela Cruz-Santos*, *O'Neil Ñ. Reyes*), readable (keyboard mashing refused), not posing as the moderator, profanity-checked. Admin and official accounts keep their office names. Accounts made before this show their username until they set a name; the two demo residents were named *Alex Rivera* and *Sam Cruz*. |
+| 56 | **Address validation** | The street must contain a house, block or lot number or a street word (St, Ave, Rd, Purok, Sitio, Subd, Village, Phase, Blk, Lot, Kalye…), a street name, readable words and only letters, numbers and `. , # - / ' & ( )`. Typing the barangay or city in the street (*"ightyi, Brgy. Langgam"*) asks the resident to pick it from the list instead. Each case has its own clear message in English and Filipino, and the form shows an example (*12 Rizal St*, *Blk 3 Lot 5, Pacita Complex*). The readable-words check also now catches keyboard runs such as *asdf* or *qwerty* (descriptions included). |
+| 57 | **Remove the Needs attention filter** | Removed from *Filter & sort* in the feed and Admin Mode. Old links with `?sort=attention` open in the default order (newest first). |
+
+### Checked
+
+- API: 9 display names (empty, one letter, digits, keyboard mashing, *Admin…*, accented and apostrophe names) and 13 streets (Mari's *"ightyi"*, with *Brgy.*, number only, name only, valid forms such as *Purok 4*, *Sampaguita Subd*, *Phase 2, Pacita Village*, and markup), each giving the expected result; the new account's profile, comment, owner's notification, rename in Settings (invalid then valid), officials refused, admin search and Activity log entry. The earlier walk-throughs (report process, Josh's tab) still pass.
+- Browser: Create Account with Mari's address (error on the street field), then a valid one; Account page *Sara Cruz @sara_convicted*; Settings › Profile with an invalid then a valid name; comments with display name and @username; Filipino messages; User management on desktop.
+
+### Note
+
+- MySQL keeps the display name inside each user's `doc` record, so no database change is needed.
 

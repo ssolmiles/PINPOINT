@@ -91,7 +91,7 @@ public class Api {
         // ---------------------------------------------------------------- A. access and account management
         // Registration does not sign in: the design sends new members back to Start to log in.
         r.post("/api/auth/register", Access.PUBLIC, req -> {
-            auth.register(req.bodyStr("username"), req.bodyStr("email"), req.bodyStr("street"), req.bodyStr("barangay"),
+            auth.register(req.bodyStr("displayName"), req.bodyStr("username"), req.bodyStr("email"), req.bodyStr("street"), req.bodyStr("barangay"),
                     req.bodyStr("password"), req.bodyStr("language"));
             return null;
         });
@@ -236,7 +236,7 @@ public class Api {
             long id = req.pathLong("id");
             List<Report> list = admin.reportsBy(id);
             User u = db.userById(id).orElseThrow();
-            return Json.obj("user", Json.obj("id", u.id, "name", u.publicName(), "address", u.address,
+            return Json.obj("user", Json.obj("id", u.id, "name", u.shownName(), "handle", u.handle(), "address", u.address,
                     "barangay", Places.barangayOf(u.address), "suspended", u.suspended, "isAdmin", u.isAdmin()),
                     "reports", views.reports(list, req.user));
         });
@@ -326,6 +326,7 @@ public class Api {
     }
 
     private void updateSettings(User u, Map<String, Object> body) {
+        if (body.containsKey("displayName")) auth.changeDisplayName(u, Json.str(body, "displayName"));
         if (body.containsKey("language")) {
             String lang = Json.str(body, "language");
             if (!"en".equals(lang) && !"fil".equals(lang)) {

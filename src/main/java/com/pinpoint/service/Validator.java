@@ -13,11 +13,20 @@ import java.util.regex.Pattern;
 public final class Validator {
     private static final Pattern EMAIL = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
     private static final Pattern USERNAME = Pattern.compile("^[A-Za-z][A-Za-z0-9._]{2,19}$");
+    /** A person's name: letters (any language, ñ included), spaces, dots, hyphens and apostrophes. */
+    private static final Pattern DISPLAY_NAME = Pattern.compile("^\\p{L}[\\p{L}\\p{M} .'\\-]{1,39}$");
+    private static final Pattern STREET_CHARS = Pattern.compile("^[\\p{L}\\p{M}0-9 .,#'/&()\\-]+$");
+    /** A house, block or lot number, or a word that names a street or place (English and Filipino). */
+    private static final Pattern STREET_HINT = Pattern.compile("(?iU)\\d|\\b(st|street|ave|avenue|rd|road|blvd|boulevard|"
+            + "dr|drive|ln|lane|hwy|highway|hiway|ext|extension|cir|circle|ct|court|way|alley|kalye|daan|purok|sitio|zone|"
+            + "blk|block|lot|phase|ph|subd|subdivision|village|vill|homes|heights|hills|compound|cmpd|apt|apartment|unit|"
+            + "bldg|building|tower|residences|condo|condominium|townhomes|estate|estates|park|plaza|interior|looban)\\b");
+    private static final Pattern STREET_AREA = Pattern.compile("(?iU)\\b(brgy|barangay|san pedro|laguna)\\b");
     private static final Pattern MEANINGFUL = Pattern.compile(".*[\\p{L}\\p{N}].*", Pattern.DOTALL);
 
     /** How each form field is named in messages. */
     private static final Map<String, String> LABELS = Map.ofEntries(
-            Map.entry("email", "email address"), Map.entry("password", "password"), Map.entry("username", "username"),
+            Map.entry("email", "email address"), Map.entry("password", "password"), Map.entry("username", "username"), Map.entry("displayName", "display name"),
             Map.entry("street", "street"), Map.entry("barangay", "barangay"), Map.entry("address", "address"),
             Map.entry("title", "report title"), Map.entry("description", "description"),
             Map.entry("locationText", "location"), Map.entry("category", "hazard type"),
@@ -56,6 +65,8 @@ public final class Validator {
     private static final Pattern CONSONANT_RUN = Pattern.compile("[b-df-hj-np-tv-xz]{6,}");
     private static final Pattern REPEATED_CHUNK = Pattern.compile("(\\p{L}{2,4})\\1{2,}");
     private static final Pattern MIXED = Pattern.compile("\\p{L}+\\d+\\p{L}+");
+    /** Runs of neighbouring keys: "asdf", "qwerty", "hjkl"… */
+    private static final Pattern KEYBOARD = Pattern.compile("qwer|wert|erty|rtyu|tyui|yuio|uiop|asdf|sdfg|dfgh|fghj|ghjk|hjkl|zxcv|xcvb|cvbn|vbnm");
 
     /**
      * QA (Drop Pin): a description must be readable words, not keyboard mashing such as
@@ -81,7 +92,7 @@ public final class Validator {
             String w = letters.toString();
             boolean noVowel = w.length() > 3 && !w.matches(".*[aeiouy].*");
             boolean strange = noVowel || w.length() > 25 || CONSONANT_RUN.matcher(w).find()
-                    || REPEATED_CHUNK.matcher(w).find() || MIXED.matcher(token).find()
+                    || REPEATED_CHUNK.matcher(w).find() || KEYBOARD.matcher(w).find() || MIXED.matcher(token).find()
                     || (token.length() > 6 && token.chars().filter(c -> !Character.isLetterOrDigit(c)).count() > 3);
             if (strange) odd++;
         }
@@ -92,6 +103,49 @@ public final class Validator {
             throw ApiException.badRequest("UNCLEAR_TEXT", what, field);
         }
         return value;
+    }
+
+    /**
+     * QA (Mari, revision D): the display name, kept apart from the @username. 2–40 letters and spaces (dots,
+     * hyphens and apostrophes allowed), readable, and not posing as the moderator.
+     */
+    public static String displayName(String value) {
+        String v = required(cleanText(value), "displayName").replaceAll("\\s+", " ");
+        if (!DISPLAY_NAME.matcher(v).matches()) {
+            throw ApiException.badRequest("INVALID_DISPLAY_NAME",
+                    "Use 2–40 letters and spaces for your display name (dots, hyphens and apostrophes are fine), for example \"Sara Cruz\".", "displayName");
+        }
+        String lower = v.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("admin") || lower.contains("moderator") || lower.contains("pinpoint")) {
+            throw ApiException.badRequest("RESERVED_DISPLAY_NAME", "That name is reserved. Use your own name.", "displayName");
+        }
+        readable(v, "displayName");
+        return v;
+    }
+
+    /**
+     * QA (Mari, revision D): the street part of a resident's address must look like an address, not random letters
+     * such as "ightyi". It needs a house, block or lot number or a street word (St, Ave, Purok, Subd…), a street
+     * name, readable words, and no barangay or city (those come from the list).
+     */
+    public static String street(String value) {
+        String v = required(cleanText(value), "street").replaceAll("\\s+", " ");
+        meaningful(v, "street");
+        maxLength(v, 100, "street", "Street");
+        if (!STREET_CHARS.matcher(v).matches()) {
+            throw ApiException.badRequest("INVALID_STREET",
+                    "Use letters, numbers, spaces and . , # - / only in your street.", "street");
+        }
+        if (STREET_AREA.matcher(v).find()) {
+            throw ApiException.badRequest("STREET_HAS_AREA",
+                    "Type only your house number and street here. Choose your barangay from the list.", "street");
+        }
+        if (v.length() < 4 || !v.matches("(?s).*\\p{L}{2,}.*") || !STREET_HINT.matcher(v).find()) {
+            throw ApiException.badRequest("INVALID_STREET",
+                    "Please enter your house number and street, for example \"12 Rizal St\" or \"Blk 3 Lot 5, Pacita Complex\".", "street");
+        }
+        readable(v, "street");
+        return v;
     }
 
     public static String email(String value) {

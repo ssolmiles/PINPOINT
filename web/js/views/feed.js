@@ -24,7 +24,7 @@ function wireCardActions(list) {
 
 export async function feedView(root, { query }) {
   // Old links (?f=long, ?f=reacted …) map onto the new filter.
-  const legacy = { long: { status: 'long' }, reacted: { sort: 'reacted' }, attention: { sort: 'attention' } }[query.f] || {};
+  const legacy = { long: { status: 'long' }, reacted: { sort: 'reacted' } }[query.f] || {};
   const filter = readFilter({ ...legacy, ...query });
   render(root, html`<main class="page wide">
     <div class="head-row" style="margin-top:12px">${pageHead(t('feedTitle'), t('feedLead'))}<span id="refresh-slot"></span></div>

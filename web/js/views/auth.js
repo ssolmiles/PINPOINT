@@ -89,10 +89,13 @@ export function registerView(root) {
     ${topbar('#/start')}
     <div class="auth-head"><h1 class="title">${t('joinTitle')}</h1><p class="lead">${t('joinLead')}</p></div>
     <form novalidate class="auth-form">
+      ${field('displayName', t('displayName'), html`type="text" placeholder="${t('displayNamePh')}" autocomplete="name" maxlength="40"
+        autocapitalize="words" aria-describedby="display-hint"`, html`<span id="display-hint">${t('displayNameRule')}</span>`)}
       ${field('username', t('username'), html`type="text" placeholder="${t('usernamePh')}" autocomplete="username" maxlength="20"
         autocapitalize="off" spellcheck="false" aria-describedby="username-hint"`, html`<span id="username-hint">${t('usernameRule')}</span>`)}
       ${field('email', t('email'), html`type="email" placeholder="you@example.com" autocomplete="email" maxlength="120"`)}
-      ${placeFields({ label: t('address'), streetPh: t('streetPh'), autocomplete: 'address-line1' })}
+      ${placeFields({ label: t('address'), streetPh: t('streetPhExample'), autocomplete: 'address-line1' })}
+      <p class="hint" style="margin:-8px 0 16px">${t('streetRule')}</p>
       ${passwordField(t('password'), t('createPasswordPh'), 'new-password', true)}
       ${note('addressNote')}
       <button class="btn btn-primary" type="submit">${t('createAccount')}</button>
@@ -105,7 +108,7 @@ export function registerView(root) {
   wireAgreement(root);
   onSubmit($('form', root), async (f) => {
     await post('/api/auth/register', {
-      username: f.username.value, email: f.email.value, street: f.street.value, barangay: f.barangay.value,
+      displayName: f.displayName.value, username: f.username.value, email: f.email.value, street: f.street.value, barangay: f.barangay.value,
       password: f.password.value, language: getLang(),
     });
     go('#/created');

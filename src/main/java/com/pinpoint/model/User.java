@@ -10,7 +10,9 @@ import java.util.Map;
 public class User {
     public long id;
     public String email;
-    public String username;            // public name on comments, the feed and notifications
+    public String username;            // the @handle: unique, shown next to the display name
+    /** QA (Mari, revision D): the name people see, e.g. "Sara Cruz"; kept apart from the @username. */
+    public String displayName;
     public String address;
     public String passwordHash;
     public String passwordSalt;
@@ -37,10 +39,24 @@ public class User {
         return email.substring(0, email.indexOf('@'));
     }
 
+    /** The name shown on reports, comments, notifications and the profile: the display name, or the username for
+     *  accounts made before display names existed. */
+    public String shownName() {
+        if (isAdmin()) return "PINPOINT Moderator";
+        if (displayName != null && !displayName.isBlank()) return displayName;
+        return publicName();
+    }
+
+    /** "@sara_c" for residents, shown next to the display name; null for the admin and officials. */
+    public String handle() {
+        return role == Role.USER && username != null && !username.isBlank() ? "@" + username : null;
+    }
+
     /** Account name built from the email: "alex.rivera@…" becomes "Alex Rivera". Shown to its owner and to admins only. */
     public String fullName() {
         if (isAdmin()) return "PINPOINT Moderator";
         if (role == Role.OFFICIAL && username != null) return username;
+        if (displayName != null && !displayName.isBlank()) return displayName;
         StringBuilder out = new StringBuilder();
         for (String part : email.substring(0, email.indexOf('@')).split("[._\\-+\\d]+")) {
             if (part.isEmpty()) continue;
@@ -52,7 +68,7 @@ public class User {
 
     public Map<String, Object> toMap() {
         return Json.obj(
-                "id", id, "email", email, "username", username, "address", address,
+                "id", id, "email", email, "username", username, "displayName", displayName, "address", address,
                 "passwordHash", passwordHash, "passwordSalt", passwordSalt,
                 "role", role, "language", language, "theme", theme,
                 "createdAt", createdAt, "suspended", suspended,
@@ -64,6 +80,7 @@ public class User {
         u.id = Json.lng(m, "id", 0);
         u.email = Json.str(m, "email");
         u.username = Json.str(m, "username");
+        u.displayName = Json.str(m, "displayName");
         u.address = Json.str(m, "address");
         u.passwordHash = Json.str(m, "passwordHash");
         u.passwordSalt = Json.str(m, "passwordSalt");

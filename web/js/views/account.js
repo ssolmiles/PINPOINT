@@ -1,8 +1,8 @@
 // Account dashboard (design 34/71), Inbox (27/35) and its event pages (64–69), My Reports (36–39),
 // Settings (41) and Log Out (42).
-import { html, render, ic, get, post, put, $, toastError, busy, ago, dateTime, notice, statusChip, chip, loadFailed, pullToRefresh } from '../core.js';
+import { html, render, ic, get, post, put, $, toastError, busy, ago, dateTime, notice, statusChip, chip, loadFailed, pullToRefresh, showFormError, clearFormErrors } from '../core.js';
 import { t } from '../i18n.js';
-import { state, go, subbar, pageHead, wireBack, bottomNav, reportCard, photo, emptyState, applyTheme, applyLang, updateText } from './shared.js';
+import { state, go, subbar, pageHead, wireBack, bottomNav, reportCard, photo, emptyState, applyTheme, applyLang, updateText, handleTag } from './shared.js';
 
 const KIND = {
   REACTION: ['heart', 'kindReaction'], COMMENT: ['reply', 'kindComment'], TAG: ['at', 'kindTagged'],
@@ -26,7 +26,7 @@ export async function accountView(root) {
     ${subbar('history', html`<a href="#/search">${t('searchTitle')}</a>`)}
     ${pageHead(t('account'), t('accountLead'))}
     <section class="card identity">
-      <div class="h17">${u.isAdmin || u.isOfficial ? u.name : "@" + u.username}</div>
+      <div class="h17">${u.isAdmin || u.isOfficial ? u.name : html`${u.displayName}${handleTag(u.handle)}`}</div>
       <div class="role">${role}</div>
       <div class="meta">${u.address || state.config.areaName}<br>${u.email}</div>
       <div class="totals" id="totals">${labels.map((l, i) => html`<div class="${i === 2 ? 'green' : ''}"><b>–</b><span>${l}</span></div>`)}</div>
@@ -188,10 +188,16 @@ export function settingsView(root) {
   const u = state.user;
   let lang = u.language;
   let theme = u.theme;
+  let shown = u.displayName || '';
   const draw = () => {
     render(root, html`<main class="page no-nav">
       ${subbar('#/account')}
       ${pageHead(t('settings'), t('settingsLead'))}
+      ${u.isResident ? html`<p class="caps">${t('profile')}</p>
+      <form novalidate class="card" id="profile" style="margin-bottom:24px"><div class="field" data-field="displayName" style="margin:0">
+        <label class="label" for="displayName">${t('displayName')}</label>
+        <input class="input" id="displayName" name="displayName" type="text" maxlength="40" autocomplete="name" autocapitalize="words" value="${shown}">
+        <div class="hint">${t('displayNameSettingsHint', { handle: u.handle || '' })}</div></div></form>` : ''}
       <p class="caps">${t('language')}</p>
       <section class="card radio-list" style="padding:4px 17px">
         ${[['en', 'English'], ['fil', 'Filipino']].map(([v, label]) => html`<button class="option" type="button" data-lang-opt="${v}" role="radio" aria-checked="${v === lang}">
@@ -208,18 +214,24 @@ export function settingsView(root) {
       <p class="foot pre">${t('settingsFoot', { area: state.config.areaName })}</p>
     </main>`);
     wireBack(root);
+    const nameInput = $('#displayName', root);
+    nameInput?.addEventListener('input', () => { shown = nameInput.value; clearFormErrors(nameInput.form); });
+    $('#profile', root)?.addEventListener('submit', (e) => { e.preventDefault(); $('#save', root).click(); });
     root.querySelectorAll('[data-lang-opt]').forEach((b) => b.addEventListener('click', () => { lang = b.dataset.langOpt; draw(); }));
     root.querySelectorAll('[data-theme-opt]').forEach((b) => b.addEventListener('click', () => { theme = b.dataset.themeOpt; draw(); }));
     $('#save', root).addEventListener('click', (e) => busy(e.currentTarget, async () => {
       try {
-        const res = await put('/api/account/settings', { language: lang, theme });
+        const res = await put('/api/account/settings', { language: lang, theme, ...(u.isResident ? { displayName: shown } : {}) });
         state.user = { ...res.user, unread: u.unread };
         localStorage.setItem('pp-lang', lang);
         localStorage.setItem('pp-theme', theme);
         applyLang();
         applyTheme();
         go('#/account');
-      } catch (err) { toastError(err); }
+      } catch (err) {
+        if (err?.field === 'displayName') showFormError($('#profile', root), err);
+        else toastError(err);
+      }
     }));
   };
   draw();

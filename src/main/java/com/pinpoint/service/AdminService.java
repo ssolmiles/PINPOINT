@@ -108,12 +108,12 @@ public class AdminService {
             if ("residents".equals(kind) && !u.isResident()) continue;
             if ("officials".equals(kind) && u.role != Role.OFFICIAL) continue;
             if ("blocked".equals(kind) && !u.suspended) continue;
-            String name = u.publicName();
+            String name = u.shownName();
             String brgy = Places.barangayOf(u.address);
-            String hay = name + " " + (brgy == null ? "" : brgy) + " " + (u.role == Role.OFFICIAL ? u.email : "");
+            String hay = name + " " + (u.username == null ? "" : u.username) + " " + (brgy == null ? "" : brgy) + " " + (u.role == Role.OFFICIAL ? u.email : "");
             if (!q.isEmpty() && !hay.toLowerCase(Locale.ROOT).contains(q)) continue;
             List<Report> theirs = db.reports.stream().filter(r -> r.ownerId == u.id).toList();
-            Map<String, Object> m = Json.obj("id", u.id, "name", name, "barangay", brgy, "role", u.role,
+            Map<String, Object> m = Json.obj("id", u.id, "name", name, "handle", u.handle(), "barangay", brgy, "role", u.role,
                     "isAdmin", u.isAdmin(), "suspended", u.suspended,
                     "createdAt", u.createdAt, "reports", theirs.size(),
                     "verified", theirs.stream().filter(Report::isPublic).count(),
@@ -167,12 +167,12 @@ public class AdminService {
         Report r = a.reportId == null ? null : db.reportById(a.reportId).orElse(null);
         User actor = db.userById(a.actorId).orElse(null);
         String actorName = actor == null ? ("ADMIN".equals(a.role) ? "PINPOINT Moderator" : "Deleted account")
-                : actor.officialId != null ? db.officialById(actor.officialId).map(o -> o.name).orElse(actor.publicName())
-                : actor.publicName();
+                : actor.officialId != null ? db.officialById(actor.officialId).map(o -> o.name).orElse(actor.shownName())
+                : actor.shownName();
         return Json.obj("id", a.id, "at", a.at, "action", a.action, "detail", a.detail,
                 "role", a.role, "actorId", a.actorId, "actor", actorName,
                 "reportId", a.reportId, "reportCode", r == null ? null : r.code, "reportTitle", r == null ? null : r.title,
-                "userId", a.userId, "userName", a.userId == null ? null : db.userById(a.userId).map(User::publicName).orElse(null));
+                "userId", a.userId, "userName", a.userId == null ? null : db.userById(a.userId).map(User::shownName).orElse(null));
     }
 
     private void audit(User admin, String action, Long reportId, Long userId, String detail) {
@@ -203,7 +203,8 @@ public class AdminService {
         boolean eligible = active && rejected < 3;
         return Json.obj("eligible", eligible, "hasPhoto", photo, "checks", checks,
                 "submitterId", owner == null ? null : owner.id,
-                "submitterName", owner == null ? "Former member" : owner.publicName(),
+                "submitterName", owner == null ? "Former member" : owner.shownName(),
+                "submitterHandle", owner == null ? null : owner.handle(),
                 "submitterReports", db.reports.stream().filter(x -> x.ownerId == r.ownerId).count(),
                 "submitterSuspended", owner != null && owner.suspended);
     }

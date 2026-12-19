@@ -10,7 +10,7 @@ import { createMap } from '../map.js';
 import { loadBarangays, placeAt, outlineOf, centerOf } from '../places.js';
 import {
   state, go, topbar, wireBack, bottomNav, photo, reactionCount, taggedNames, placeFields, catLabel, backTo, updateText,
-  beforeAfter, homeHash,
+  beforeAfter, homeHash, handleTag,
 } from './shared.js';
 import { proofItem } from './official.js';
 
@@ -26,7 +26,7 @@ export async function commentsSheet(id, onChange) {
   let r;
   try { r = (await get(`/api/reports/${id}`)).report; } catch (err) { toastError(err); return; }
   const list = () => (r.comments.length ? r.comments.map((c) => html`<div class="comment">
-      <strong>${c.author}</strong><p>${c.text}</p>
+      <strong>${c.author}${handleTag(c.authorHandle)}</strong><p>${c.text}</p>
       <div class="tiny"><span>${ago(c.createdAt)}</span>${c.canDelete ? html`<button type="button" data-del="${c.id}">${t('delete')}</button>` : ''}</div>
     </div>`) : html`<p class="small muted">${t('noComments')}</p>`);
   const { sheet } = openSheet(html`

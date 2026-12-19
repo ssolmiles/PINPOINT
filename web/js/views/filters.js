@@ -8,7 +8,6 @@ import { reactionCount } from './shared.js';
 /** When a report last had news for the feed: verified, or resolved (so resolved issues come back to the top). */
 const posted = (r) => Math.max(r.verifiedAt || 0, r.createdAt, r.level === 'RESOLVED' ? r.resolvedAt || 0 : 0);
 const newest = (a, b) => posted(b) - posted(a);
-const engagement = (r) => reactionCount(r) + r.commentCount;
 
 /** Sort orders, grouped as the QA asked. "recent" is the default and has no chip of its own. */
 export const SORTS = {
@@ -18,8 +17,6 @@ export const SORTS = {
   comments: { group: 'popularity', label: 'mostComments', cmp: (a, b) => b.commentCount - a.commentCount || newest(a, b) },
   views: { group: 'popularity', label: 'mostViews', cmp: (a, b) => (b.views || 0) - (a.views || 0) || newest(a, b) },
   reacted: { group: 'popularity', label: 'mostReacted', cmp: (a, b) => reactionCount(b) - reactionCount(a) || newest(a, b) },
-  // Least engagement first, oldest first, so overlooked open reports get a spotlight.
-  attention: { group: 'popularity', label: 'needsAttention', cmp: (a, b) => engagement(a) - engagement(b) || a.createdAt - b.createdAt },
 };
 
 /** Status filters: the four pin colours. */

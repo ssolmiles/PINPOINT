@@ -169,7 +169,7 @@ public class ReportService {
         // The admin sees new reports in the Pending queue straight away.
         for (User admin : db.admins()) {
             notifications.notify(admin.id, user.id, NotificationType.EDITED, r.id, false,
-                    "newReport", "user", user.publicName(), "code", r.code, "title", r.title);
+                    "newReport", "user", user.shownName(), "code", r.code, "title", r.title);
         }
         db.save();
         return r;
@@ -211,11 +211,11 @@ public class ReportService {
         // The admin re-checks it, and any official it is tagged to sees the change.
         for (User admin : db.admins()) {
             notifications.notify(admin.id, user.id, NotificationType.EDITED, r.id, false,
-                    "reportEdited", "user", user.publicName(), "code", r.code, "title", r.title);
+                    "reportEdited", "user", user.shownName(), "code", r.code, "title", r.title);
         }
         for (User o : db.accountsOf(r.taggedOfficialIds)) {
             notifications.notify(o.id, user.id, NotificationType.EDITED, r.id, false,
-                    "reportEdited", "user", user.publicName(), "code", r.code, "title", r.title);
+                    "reportEdited", "user", user.shownName(), "code", r.code, "title", r.title);
         }
         db.log(user, "REPORT_EDITED", r.id, null, r.title);
         db.save();
@@ -239,7 +239,7 @@ public class ReportService {
         if (own) {
             for (User o : db.accountsOf(r.taggedOfficialIds)) {
                 notifications.notify(o.id, user.id, NotificationType.DELETED, r.id, false,
-                        "deletedByOwner", "user", user.publicName(), "code", r.code, "title", r.title);
+                        "deletedByOwner", "user", user.shownName(), "code", r.code, "title", r.title);
             }
         }
         db.log(user, own ? "REPORT_DELETED" : "DELETED", r.id, own ? null : r.ownerId, r.title);

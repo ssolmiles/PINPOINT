@@ -48,7 +48,7 @@ public class InteractionService {
             x.createdAt = System.currentTimeMillis();
             db.reactions.add(x);
             notifications.notify(r.ownerId, user.id, NotificationType.REACTION, r.id, false,
-                    "reaction", "user", user.publicName(), "code", r.code);
+                    "reaction", "user", user.shownName(), "code", r.code);
         }
         db.save();
         return !removed;
@@ -68,12 +68,12 @@ public class InteractionService {
         c.createdAt = System.currentTimeMillis();
         db.comments.add(c);
         notifications.notify(r.ownerId, user.id, NotificationType.COMMENT, r.id, false,
-                "comment", "user", user.publicName(), "code", r.code, "text", preview(clean));
+                "comment", "user", user.shownName(), "code", r.code, "text", preview(clean));
         // Officials tagged to the report see residents' comments in their inbox too.
         for (User o : db.accountsOf(r.taggedOfficialIds)) {
             if (o.id == r.ownerId) continue;
             notifications.notify(o.id, user.id, NotificationType.COMMENT, r.id, false,
-                    "commentTagged", "user", user.publicName(), "code", r.code, "text", preview(clean));
+                    "commentTagged", "user", user.shownName(), "code", r.code, "text", preview(clean));
         }
         db.log(user, "COMMENTED", r.id, null, preview(clean));
         db.save();
@@ -115,7 +115,7 @@ public class InteractionService {
         r.newsLinks.add(n);
         r.updates.add(new ReportUpdate(now, "NEWS", "News link shared: " + cleanTitle));
         notifications.notify(r.ownerId, user.id, NotificationType.NEWS, r.id, false,
-                "news", "user", user.publicName(), "code", r.code);
+                "news", "user", user.shownName(), "code", r.code);
         db.save();
         return n;
     }

@@ -46,7 +46,8 @@ public class Views {
     public Map<String, Object> me(User u, long unread) {
         Official o = u.isOfficial() ? db.officialById(u.officialId).orElse(null) : null;
         return Json.obj(
-                "id", u.id, "email", u.email, "name", u.fullName(), "username", u.publicName(), "address", u.address,
+                "id", u.id, "email", u.email, "name", u.fullName(), "username", u.publicName(), "displayName", u.shownName(), "handle", u.handle(),
+                "address", u.address,
                 "street", Places.streetOf(u.address), "barangay", o != null ? o.barangay : Places.barangayOf(u.address),
                 "role", u.role, "isAdmin", u.isAdmin(), "isOfficial", o != null, "isResident", u.isResident(),
                 "official", o == null ? null : o.toMap(),
@@ -70,9 +71,14 @@ public class Views {
                 "sample", p.sample);
     }
 
-    /** Public display name: the account's username (QA: citizen names), never the email or address. */
+    /** Public name: the display name (or the username for older accounts), never the email or address. */
     public String displayName(long userId) {
-        return db.userById(userId).map(User::publicName).orElse("Former member");
+        return db.userById(userId).map(User::shownName).orElse("Former member");
+    }
+
+    /** "@username" shown next to a resident's display name. */
+    public String handle(long userId) {
+        return db.userById(userId).map(User::handle).orElse(null);
     }
 
     private List<Object> tagged(Report r) {
@@ -128,6 +134,7 @@ public class Views {
                 || r.updates.stream().anyMatch(u -> "VERIFIED".equals(u.kind)));
         m.put("canDelete", manage && r.status != ReportStatus.DELETED);
         m.put("reporter", displayName(r.ownerId));
+        m.put("reporterHandle", handle(r.ownerId));
         m.put("views", r.views);
         m.put("tagged", tagged(r));
         m.put("assignedToMe", viewer != null && viewer.officialId != null && r.taggedOfficialIds.contains(viewer.officialId));
@@ -166,7 +173,7 @@ public class Views {
             for (Comment c : comments) {
                 boolean own = viewer != null && c.userId == viewer.id;
                 cs.add(Json.obj("id", c.id, "text", c.text, "createdAt", c.createdAt,
-                        "author", displayName(c.userId), "mine", own,
+                        "author", displayName(c.userId), "authorHandle", handle(c.userId), "mine", own,
                         "canDelete", own || (viewer != null && viewer.isAdmin())));
             }
             m.put("comments", cs);

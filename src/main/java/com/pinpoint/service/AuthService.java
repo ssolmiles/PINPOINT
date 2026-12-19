@@ -40,13 +40,15 @@ public class AuthService {
      * Create Account. The address is a typed street plus a barangay picked from the list
      * (QA: dropdown with typing). Checks run top to bottom in the form's order.
      */
-    public User register(String username, String email, String street, String barangay, String password, String language) {
+    public User register(String displayName, String username, String email, String street, String barangay, String password,
+                         String language) {
+        String shown = Validator.displayName(displayName);
         String name = Validator.username(username);
         String cleanEmail = Validator.email(email);
-        String cleanStreet = Validator.meaningful(Validator.required(Validator.cleanText(street), "street"), "street");
-        Validator.maxLength(cleanStreet, 100, "street", "Street");
+        String cleanStreet = Validator.street(street);
         String brgy = Places.requireBarangay(barangay);
         Validator.password(password, "password");
+        profanity.check(shown, "displayName", "display name");
         profanity.check(name + " " + cleanStreet, "username", "username or street");
         if (db.userByUsername(name).isPresent()) {
             throw ApiException.badRequest("USERNAME_TAKEN", "That username is already taken.", "username");
@@ -55,10 +57,24 @@ public class AuthService {
             throw ApiException.badRequest("ACCOUNT_EXISTS", "Account already exists", "email");
         }
         User u = createUser(name, cleanEmail, Places.compose(cleanStreet, brgy) + ", San Pedro, Laguna", password, Role.USER);
+        u.displayName = shown;
         if ("fil".equals(language)) u.language = "fil";
         db.log(u, "REGISTERED", null, u.id, "Brgy. " + brgy);
         db.save();
         return u;
+    }
+
+    /** Settings › Profile: a resident changes their display name (the @username stays). Logged for the audit trail. */
+    public void changeDisplayName(User u, String raw) {
+        if (!u.isResident()) {
+            throw ApiException.forbidden("Admin and official accounts use the name of their office.");
+        }
+        String shown = Validator.displayName(raw);
+        profanity.check(shown, "displayName", "display name");
+        if (shown.equals(u.displayName)) return;
+        String before = u.shownName();
+        u.displayName = shown;
+        db.log(u, "PROFILE_UPDATED", null, u.id, before + " → " + shown);
     }
 
     /** Used by registration and the first-run seeder. */

@@ -485,6 +485,8 @@ dialog .agreement h4 { margin: 14px 0 4px; color: var(--heading); }
 [data-theme="dark"] .comment { background: rgba(255, 255, 255, .05); }
 .comment + .comment { margin-top: 16px; }
 .comment strong { display: block; font-size: 13px; color: var(--heading); }
+/* "@username" after a display name (QA, Mari: revision D). */
+.user-handle { font-weight: 500; font-size: .85em; color: var(--muted); }
 .comment p { margin: 6px 0 0; font-size: 13px; line-height: 18px; }
 .comment .tiny { display: flex; gap: 12px; margin-top: 6px; color: var(--muted); }
 .comment .tiny button { color: var(--red); font-weight: 600; }

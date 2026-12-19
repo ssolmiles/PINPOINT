@@ -64,9 +64,11 @@ public final class DemoSeeder {
     private void demo(AuthService auth) {
         User alex = auth.createUser("alex_rivera", DEMO_EMAIL, "Pacita Ave, Brgy. Landayan, San Pedro, Laguna",
                 DEMO_PASSWORD, Role.USER);
+        alex.displayName = "Alex Rivera";
         alex.createdAt -= 30 * DAY;
         User sam = auth.createUser("sam.cruz", "sam.cruz@example.com", "Magsaysay St, Brgy. Pacita 1, San Pedro, Laguna",
                 DEMO_PASSWORD, Role.USER);
+        sam.displayName = "Sam Cruz";
         sam.createdAt -= 20 * DAY;
 
         OfficialDirectory.ensure(db, auth, config);
@@ -179,8 +181,8 @@ public final class DemoSeeder {
         // A few inbox items so the Account dashboard is not empty on first run.
         inbox(alex, NotificationType.VERIFIED, sidewalk, sidewalk.verifiedAt, "verified", "code", sidewalk.code, "title", sidewalk.title);
         inbox(alex, NotificationType.COMMENT, sidewalk, now - 12 * 60 * 1000L, "comment",
-                "user", sam.username, "code", sidewalk.code, "text", "Dito rin kami dumadaan. Salamat sa pag-pin!");
-        inbox(alex, NotificationType.REACTION, sidewalk, now - 2 * 60 * 1000L, "reaction", "user", sam.username, "code", sidewalk.code);
+                "user", sam.shownName(), "code", sidewalk.code, "text", "Dito rin kami dumadaan. Salamat sa pag-pin!");
+        inbox(alex, NotificationType.REACTION, sidewalk, now - 2 * 60 * 1000L, "reaction", "user", sam.shownName(), "code", sidewalk.code);
         inbox(alex, NotificationType.REJECTED, rejected, now - DAY, "rejected", "code", rejected.code, "reason", rejected.rejectReason);
         inbox(alex, NotificationType.TAG, post, post.resolvedAt, "resolvedProof", "official", mayor.name, "code", post.code);
         User landayanAccount = db.accountOf(landayan.id).orElseThrow();
@@ -262,6 +264,16 @@ public final class DemoSeeder {
             if (places.isIn(barangay, la, ln)) return new double[] {la, ln};
         }
         return c;
+    }
+
+    /** Demo residents made before display names existed get theirs (QA, Mari: revision D). */
+    public static void nameDemoResidents(Database db) {
+        boolean changed = false;
+        for (String[] d : new String[][] {{DEMO_EMAIL, "Alex Rivera"}, {"sam.cruz@example.com", "Sam Cruz"}}) {
+            User u = db.userByEmail(d[0]).orElse(null);
+            if (u != null && u.displayName == null) { u.displayName = d[1]; changed = true; }
+        }
+        if (changed) db.save();
     }
 
     /**

@@ -141,6 +141,8 @@ export function updateText(u) {
 }
 
 export const reactionCount = (r) => Object.values(r.reactions).reduce((a, b) => a + b, 0);
+/** "@sara_c" after a resident's display name (QA, Mari: the display name and the username are separate). */
+export const handleTag = (h) => (h ? html` <span class="user-handle">${h}</span>` : '');
 export const taggedNames = (r) => r.tagged.map((o) => o.name).join(' · ');
 
 /** "14 days open" (red when long unresolved) or "Resolved in 3 days". */
