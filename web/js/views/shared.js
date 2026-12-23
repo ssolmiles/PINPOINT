@@ -141,6 +141,8 @@ export function updateText(u) {
 }
 
 export const reactionCount = (r) => Object.values(r.reactions).reduce((a, b) => a + b, 0);
+/** "@sara_c" after a resident's display name (QA, Mari: the display name and the username are separate). */
+export const handleTag = (h) => (h ? html` <span class="user-handle">${h}</span>` : '');
 export const taggedNames = (r) => r.tagged.map((o) => o.name).join(' · ');
 
 /** "14 days open" (red when long unresolved) or "Resolved in 3 days". */
@@ -164,7 +166,7 @@ export function reportCard(r, { from = 'feed', link = `#/report/${r.id}?from=${f
       <div class="meta-row">${statusChip(r)}${verified ? openDays(r) : ''}</div>
       ${r.notResolvedReason ? html`<div class="small task-why">${t('notResolvedWhy', { reason: r.notResolvedReason })}</div>` : ''}
       ${r.tagged.length ? html`<div class="tagged">${t('taggedList', { names: taggedNames(r) })}</div>` : ''}
-      ${moderate ? html`<div class="row-actions mod">${ic('shield', 14)}<a href="#/admin/edit/${r.id}">${t('edit')}</a>
+      ${moderate ? html`<div class="row-actions mod">${ic('shield', 14)}<a href="#/report/${r.id}?from=feed">${t('viewReport')}</a>
         <a class="danger" href="#/admin/delete/${r.id}">${t('removeFromFeed')}</a></div>` : ''}
       ${verified ? html`<div class="actions-row">
         <button class="act" type="button" data-react="${r.id}" aria-pressed="${r.myReactions.length > 0}">${ic('heart', 18, 'class="heart"')}${t('reactN', { n: reactionCount(r) })}</button>

@@ -53,18 +53,34 @@ public class Geocoder {
 
     /** {street, barangay, inArea, label} for a map point; street or barangay is null when it cannot be told. */
     public Map<String, Object> reverse(double lat, double lng) {
-        if (!enabled) throw unavailable();
+        if (!enabled) {
+            // Lookups off: the barangay still comes from the outlines; the resident types the street.
+            Barangays local = Barangays.get();
+            if (!local.loaded()) throw unavailable();
+            String b = local.at(lat, lng);
+            return Json.obj("street", null, "barangay", b, "inArea", local.inArea(lat, lng), "label", b == null ? null : "Brgy. " + b);
+        }
         String key = String.format(Locale.ROOT, "%.4f,%.4f", lat, lng);   // about 11 m: nearby taps share one lookup
         synchronized (cache) {
             Map<String, Object> hit = cache.get(key);
             if (hit != null) return hit;
         }
-        String body = fetch(lat, lng);
+        Barangays local = Barangays.get();
         Map<String, Object> result;
         try {
-            result = parse(body);
-        } catch (RuntimeException e) {   // not the JSON we expect
-            throw unavailable();
+            result = parse(fetch(lat, lng));
+        } catch (RuntimeException e) {   // lookup failed or not the JSON we expect
+            // The barangay still comes from the outlines; the resident types the street.
+            if (!local.loaded()) throw e instanceof ApiException a ? a : unavailable();
+            String b = local.at(lat, lng);
+            return Json.obj("street", null, "barangay", b, "inArea", local.inArea(lat, lng), "label", b == null ? null : "Brgy. " + b);
+        }
+        // The barangay outlines decide the barangay and whether the spot is in San Pedro; Nominatim gives the street.
+        if (local.loaded()) {
+            String b = local.at(lat, lng);
+            String street = Json.str(result, "street");
+            result = Json.obj("street", street, "barangay", b, "inArea", local.inArea(lat, lng),
+                    "label", street == null ? (b == null ? null : "Brgy. " + b) : b == null ? street : Places.compose(street, b));
         }
         synchronized (cache) {
             cache.put(key, result);

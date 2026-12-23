@@ -10,7 +10,7 @@ import { feedView, searchView } from './views/feed.js';
 import { leaderboardView, officialView } from './views/leaderboard.js';
 import { accountView, inboxView, inboxItemView, myReportsView, settingsView, logoutView } from './views/account.js';
 import {
-  adminView, usersView, activityView, reviewView, rejectView, blockView, userReportsView, editView, deleteView, savedView,
+  adminView, usersView, activityView, reviewView, rejectView, blockView, userReportsView, deleteView, savedView,
   assignView, proofReviewView, notResolvedView,
 } from './views/admin.js';
 import { tasksView, taskView, proofFormView } from './views/official.js';
@@ -32,7 +32,7 @@ const routes = [
   ['/account', accountView, USER], ['/account/reports', myReportsView, USER], ['/account/settings', settingsView, USER],
   ['/inbox', inboxView, USER], ['/inbox/:id', inboxItemView, USER],
   ['/admin', adminView, ADMIN], ['/admin/review/:id', reviewView, ADMIN], ['/admin/reject/:id', rejectView, ADMIN],
-  ['/admin/block/:id', blockView, ADMIN], ['/admin/user/:id', userReportsView, ADMIN], ['/admin/edit/:id', editView, ADMIN],
+  ['/admin/block/:id', blockView, ADMIN], ['/admin/user/:id', userReportsView, ADMIN],
   ['/admin/delete/:id', deleteView, ADMIN], ['/admin/saved', savedView, ADMIN],
   ['/admin/users', usersView, ADMIN], ['/admin/activity', activityView, ADMIN], ['/admin/assign/:id', assignView, ADMIN],
   ['/admin/proof/:id', proofReviewView, ADMIN], ['/admin/not-resolved/:id', notResolvedView, ADMIN],
@@ -90,6 +90,24 @@ async function navigate() {
   const h1 = container.querySelector('h1');
   document.title = h1 ? `${h1.textContent.replace(/\s+/g, ' ').trim()} · PINPOINT` : 'PINPOINT';
 }
+
+/**
+ * Actions by other roles (a verified report, an assigned task, a resident's comment) reach the inbox on the server.
+ * Check every 30 s while the tab is visible, and update the Account badge in place without re-rendering the page.
+ */
+async function checkInbox() {
+  if (document.hidden || !state.user) return;
+  let me;
+  try { me = (await get('/api/auth/me')).user; } catch { return; }
+  if (!me || !state.user || me.id !== state.user.id || me.unread === state.user.unread) return;
+  state.user.unread = me.unread;
+  const link = document.querySelector('.bottom-nav a[href="#/account"]');
+  if (!link) return;
+  link.querySelector('.badge-dot')?.remove();
+  if (me.unread) link.insertAdjacentHTML('beforeend', `<span class="badge-dot">${me.unread > 99 ? '99+' : me.unread}</span>`);
+}
+setInterval(checkInbox, 30_000);
+document.addEventListener('visibilitychange', checkInbox);
 
 window.addEventListener('hashchange', navigate);
 window.addEventListener('pp:unauthenticated', () => {

@@ -213,6 +213,34 @@ svg { flex: none; }
 .pill[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
 .pill.alert:not([aria-pressed="true"]) { background: var(--red-soft); border-color: var(--red); color: var(--red); }
 .pill.bare { border-color: transparent; background: none; color: var(--muted); }
+.pill.orange:not([aria-pressed="true"]) { background: var(--orange-soft); border-color: var(--orange); color: var(--orange-text); }
+/* Feed / Admin filter bar and sheet (QA, Josh) */
+.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 12px; }
+.filter-btn { width: auto; padding: 0 14px; gap: 8px; }
+.filter-btn .count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--primary); color: #fff; font-size: 11px; }
+.pill.on { display: inline-flex; align-items: center; gap: 6px; background: var(--green-soft); border-color: var(--primary); color: var(--heading); }
+.filter-count { text-align: right; min-width: max-content; }
+.filter-group { margin: 16px 0 0; padding: 0; border: 0; }
+.filter-group legend { padding: 0; margin-bottom: 8px; }
+.date-range { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.date-range label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.date-range .input { min-width: 0; }
+.row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.row-2 .btn { margin: 0; }
+.error-text { color: var(--red); font-weight: 600; }
+/* Barangay outline on the Drop Pin map (QA, Josh: accurate barangay and pinning) */
+.pp-outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.pp-outline path { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 7 5; stroke-linejoin: round; }
+.place-warn { color: var(--red); font-weight: 600; }
+/* Leaderboard boards (QA, Josh) */
+.board-tabs .tab { display: inline-flex; align-items: center; gap: 6px; }
+.board-tabs .dot { width: 10px; height: 10px; border-radius: 5px; flex: none; }
+.dot.green { background: var(--green); } .dot.orange { background: var(--orange); } .dot.amber { background: var(--amber); } .dot.red { background: var(--red); }
+.board-row .meta { font-size: 11px; margin-top: 2px; }
+.board-row .done { white-space: nowrap; }
+.done.orange { color: var(--orange-text); } .done.red { color: var(--red); } .done.amber { color: var(--amber-text); }
+#period-tabs .tab svg { vertical-align: -2px; }
+@media (max-width: 374px) { .date-range { grid-template-columns: 1fr; } .filter-count { text-align: left; } }
 /* tabs (leaderboard, admin, official) */
 .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
 .tab {
@@ -328,11 +356,18 @@ dialog .agreement h4 { margin: 14px 0 4px; color: var(--heading); }
 /* ------------------------------------------------------------------ home map */
 .map-page { position: fixed; inset: 0; max-width: 430px; margin: 0 auto; overflow: hidden; background: var(--map-land); }
 .map-page #map { position: absolute; inset: 0; }
-.map-top { position: absolute; left: 0; right: 0; top: 0; z-index: 10; padding: 40px 24px 0; pointer-events: none; }
+/* Home (QA, Josh): a compact header on phones so the map and pins stay visible. */
+.map-top { position: absolute; left: 0; right: 0; top: 0; z-index: 10; padding: calc(14px + env(safe-area-inset-top)) 16px 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "greet actions" "search search" "chips chips";
+  column-gap: 8px; align-items: center; pointer-events: none; }
 .map-top > * { pointer-events: auto; }
-.greet { display: flex; align-items: flex-start; gap: 8px; min-height: 68px; margin-bottom: 20px; }
-.greet .hello { font-size: 13px; line-height: 20px; color: var(--muted); }
-.greet .who { font-size: 24px; line-height: 31px; font-weight: 700; color: var(--heading); }
+.greet { grid-area: greet; min-width: 0; }
+.greet .hello { font-size: 12px; line-height: 16px; color: var(--muted); }
+.greet .who { font-size: 19px; line-height: 25px; font-weight: 700; color: var(--heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-actions { grid-area: actions; display: flex; gap: 8px; }
+.map-top .searchbar { grid-area: search; margin-top: 10px; height: 44px; }
+.map-top .map-chips { grid-area: chips; margin-top: 6px; }
+.map-top .map-chip { height: 34px; }
 .sq-btn { position: relative; width: 40px; height: 44px; display: grid; place-items: center; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--primary); color: var(--accent); }
 .sq-btn.danger { background: var(--red-soft); border-color: var(--red); color: var(--red); }
 .sq-btn .dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: #C62828; }
@@ -348,7 +383,17 @@ dialog .agreement h4 { margin: 14px 0 4px; color: var(--heading); }
 .map-row .preview-chip { margin-bottom: 0; }
 .map-zoom { flex: none; display: grid; width: 40px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 .map-zoom button { height: 44px; display: grid; place-items: center; color: var(--heading); }
-.map-bottom { position: absolute; left: 16px; right: 16px; bottom: 114px; z-index: 10; }
+.map-bottom { position: absolute; left: 12px; right: 12px; bottom: 108px; z-index: 10; }
+/* Folded glance card (phones): just the four counts, with a button to show the rest. */
+.glance-toggle svg { transition: transform .2s; }
+.glance.folded { padding: 10px 12px; }
+.glance.folded .glance-toggle svg { transform: rotate(180deg); }
+.glance.folded h2 { font-size: 14px; line-height: 20px; }
+.glance.folded .sub, .glance.folded .glance-foot { display: none; }
+.glance.folded .glance-stats { margin-top: 2px; }
+.glance.folded .glance-stat .num { font-size: 19px; line-height: 24px; }
+.glance.folded .glance-stat .lbl { font-size: 10px; line-height: 12px; }
+.glance.folded .glance-tools button { width: 30px; height: 28px; }
 .preview-chip { display: flex; align-items: center; gap: 8px; width: max-content; max-width: 100%; margin: 0 auto 16px; height: 40px; padding: 0 14px 0 10px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); font-size: 13px; font-weight: 600; color: var(--heading); }
 .glance h2 { margin: 0; font-size: 17px; line-height: 24px; font-weight: 700; color: var(--heading); }
 .glance .sub { margin-top: 8px; font-size: 11px; line-height: 15px; color: var(--muted); }
@@ -440,6 +485,8 @@ dialog .agreement h4 { margin: 14px 0 4px; color: var(--heading); }
 [data-theme="dark"] .comment { background: rgba(255, 255, 255, .05); }
 .comment + .comment { margin-top: 16px; }
 .comment strong { display: block; font-size: 13px; color: var(--heading); }
+/* "@username" after a display name (QA, Mari: revision D). */
+.user-handle { font-weight: 500; font-size: .85em; color: var(--muted); }
 .comment p { margin: 6px 0 0; font-size: 13px; line-height: 18px; }
 .comment .tiny { display: flex; gap: 12px; margin-top: 6px; color: var(--muted); }
 .comment .tiny button { color: var(--red); font-weight: 600; }
@@ -456,6 +503,7 @@ dialog .agreement h4 { margin: 14px 0 4px; color: var(--heading); }
 .row-btn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); text-align: left; }
 .row-btn .grow { font-size: 13px; font-weight: 600; color: var(--accent); }
 .row-btn .muted { font-size: 11px; }
+.row-btn.static { background: var(--quiet); color: var(--muted); }
 .dropzone { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 72px; padding: 12px 16px; border: 1.5px dashed var(--primary); border-radius: var(--radius); background: var(--soft); text-align: left; color: var(--accent); }
 [data-theme="dark"] .dropzone { border-color: var(--accent); }
 .dropzone.drag { filter: brightness(.95); }
@@ -679,8 +727,11 @@ dialog .agreement h4 { margin: 14px 0 4px; color: var(--heading); }
 .has-error .input, .has-error .textarea, .has-error .select { border-color: var(--red); }
 
 /* password counter */
-.pw-rule { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--muted); }
-.pw-rule.ok { color: var(--green); font-weight: 600; }
+.pw-rule { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; font-size: 12px; color: var(--muted); }
+.pw-rule li { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.pw-rule li svg { flex: none; }
+.pw-rule li.ok { color: var(--green); font-weight: 600; }
+@media (max-width: 374px) { .pw-rule { grid-template-columns: 1fr; } }
 
 /* Drop Pin: address found for the pin, and fields the map filled in */
 .pick-address { display: flex; align-items: flex-start; gap: 8px; min-height: 40px; margin: 12px 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--heading); }
@@ -726,9 +777,19 @@ dialog .agreement h4 { margin: 14px 0 4px; color: var(--heading); }
   .photo.lg { height: 260px; }
   .bottom-nav { max-width: none; padding-left: max(8px, calc((100% - 560px) / 2)); padding-right: max(8px, calc((100% - 560px) / 2)); }
   .map-page { max-width: none; }
-  .map-top { right: auto; width: 480px; }
-  .map-bottom { right: auto; left: 24px; width: 440px; }
-  .outside { right: auto; width: 432px; }
+  /* Tablets: greeting left and alerts right on the first row, search and filters centred below. */
+  .map-top { padding: 24px 24px 0; grid-template-columns: minmax(0, 1fr) minmax(0, 560px) minmax(0, 1fr);
+    grid-template-areas: "greet greet actions" ". search ." ". chips ."; column-gap: 16px; }
+  .map-top .searchbar { margin-top: 12px; }
+  .map-top .searchbar { margin-top: 0; height: 48px; box-shadow: var(--shadow); }
+  .map-top .map-chips { margin-top: 8px; }
+  .map-top .map-chip { height: 36px; box-shadow: var(--shadow); }
+  .greet { align-self: start; justify-self: start; max-width: 100%; padding: 8px 14px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+  .greet .who { font-size: 17px; line-height: 23px; }
+  .map-actions { align-self: start; justify-self: end; }
+  .map-bottom { left: auto; right: 24px; width: 400px; bottom: 116px; }
+  .glance-toggle { display: none !important; }
+  .outside { left: 50%; right: auto; width: 432px; transform: translateX(-50%); }
   .sheet-scrim { align-items: center; padding: 24px; }
   .sheet { max-width: 560px; border-radius: 24px; padding: 24px 32px 32px; }
   .sheet .handle { display: none; }
@@ -753,6 +814,13 @@ dialog .agreement h4 { margin: 14px 0 4px; color: var(--heading); }
   .nav-drop .fab { width: 52px; height: 52px; }
   .page { padding-bottom: 64px; }
   .map-page { left: 112px; }
-  .map-bottom { bottom: 24px; }
+  /* Desktop: greeting left, search and filters in the middle, alerts right; pin chip bottom centre. */
+  .map-top { padding-top: 28px; padding-left: 28px; padding-right: 28px;
+    grid-template-columns: minmax(180px, 1fr) minmax(360px, 560px) minmax(100px, 1fr); grid-template-areas: "greet search actions" ". chips ."; }
+  .map-top .searchbar { margin-top: 0; }
+  .map-bottom { bottom: 28px; right: 28px; width: 420px; }
+  /* centred in the map area left of the glance card (rail 112 px, card 420 px + 28 px margin) */
+  .map-row #preview { position: fixed; left: calc(50vw - 168px); bottom: 32px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 112px - 448px - 48px); z-index: 11; }
+  .outside { left: calc(50% + 56px); }
   .toast-wrap { bottom: 32px; }
 }

@@ -5,8 +5,9 @@ import {
   html, render, ic, get, post, put, $, toast, toastError, busy, onSubmit, notice, dateTime, shortDate, statusChip, stageChip, chip,
   loadFailed, pullToRefresh, refreshButton, revealSelectedTab,
 } from '../core.js';
+import { readFilter, filterQuery, applyFilter, filterBar, wireFilterBar } from './filters.js';
 import { t } from '../i18n.js';
-import { state, go, replaceRoute, subbar, pageHead, wireBack, bottomNav, photo, emptyState, placeFields, reactionCount, taggedNames } from './shared.js';
+import { state, go, replaceRoute, subbar, pageHead, wireBack, bottomNav, photo, emptyState, placeFields, reactionCount, taggedNames, handleTag } from './shared.js';
 import { proofItem } from './official.js';
 
 const brgy = (r) => (r.barangay ? `Brgy. ${r.barangay}` : r.locationText);
@@ -65,7 +66,7 @@ function stageActions(r) {
     case 'VERIFIED': return html`<a class="primary" href="#/admin/assign/${r.id}">${t('assignStart')}</a>${open}`;
     case 'IN_PROGRESS': return r.proofWaiting
       ? html`<a class="primary" href="#/admin/proof/${r.id}">${t('reviewProof')}</a>${open}`
-      : html`${open}<a href="#/admin/assign/${r.id}">${t('assignMore')}</a><a href="#/admin/not-resolved/${r.id}">${t('markNotResolved')}</a>`;
+      : html`${open}<a href="#/admin/not-resolved/${r.id}">${t('markNotResolved')}</a>`; // assignment is fixed while in progress
     case 'RESOLVED': return html`${open}<a href="#/admin/not-resolved/${r.id}">${t('reopenNotResolved')}</a>`;
     case 'NOT_RESOLVED': return html`${open}<a href="#/admin/assign/${r.id}">${t('assignMore')}</a>`;
     default: return open;
@@ -85,7 +86,7 @@ function reportItem(r) {
     <div class="meta" style="margin-top:12px;font-size:12px">${brgy(r)} · ${dateTime(when)}</div>
     <div class="row-actions">
       ${stageActions(r)}
-      ${r.status === 'DELETED' ? '' : html`<a href="#/admin/edit/${r.id}">${t('edit')}</a><a class="danger" href="#/admin/delete/${r.id}">${t('delete')}</a>`}
+      ${r.status === 'DELETED' ? '' : html`<a class="danger" href="#/admin/delete/${r.id}">${t('delete')}</a>`}
       <a href="#/admin/user/${r.ownerId}">${t('reporterHistory')}</a>
     </div></section>`;
 }
@@ -94,8 +95,7 @@ function reportItem(r) {
 async function exportCsv(button) {
   await busy(button, async () => {
     try {
-      const lists = await Promise.all(STAGES.map(([s]) => get('/api/admin/reports?status=' + s)));
-      const rows = lists.flatMap((l) => l.reports).sort((a, b) => a.id - b.id);
+      const rows = (await get('/api/admin/reports?status=ALL')).reports.sort((a, b) => a.id - b.id);
       const iso = (ms) => (ms ? new Date(ms).toISOString() : '');
       const cell = (v) => {
         let x = String(v ?? '');
@@ -120,9 +120,15 @@ async function exportCsv(button) {
   });
 }
 
+/** Stage tabs plus "All" (QA, Josh). */
+const TABS = [['ALL', 'allReports'], ...STAGES];
+
 export async function adminView(root, { query }) {
-  const tab = STAGES.some(([v]) => v === query.tab) ? query.tab : 'PENDING';
+  const tab = TABS.some(([v]) => v === query.tab) ? query.tab : 'PENDING';
   const q = (query.q || '').trim();
+  const filter = readFilter(query);
+  const withStatus = tab === 'ALL'; // the stage tabs already filter by status; "All" can filter by pin colour
+  const here = (f, extra = {}) => { const s = filterQuery(f, { tab: tab === 'PENDING' ? '' : tab, q, ...extra }); return '#/admin' + (s ? '?' + s : ''); };
   shell(root, {
     back: '#/account', title: t('adminMode'), subtitle: t('adminLead'),
     body: html`${moduleNav('reports')}
@@ -132,10 +138,14 @@ export async function adminView(root, { query }) {
       <p class="fine flow-line">${FLOW.map((s, i) => html`${i ? (i === 4 ? ' / ' : ' → ') : ''}<span class="${s === tab ? 'on' : ''}">${t(STAGES.find(([v]) => v === s)[1])}</span>`)}</p>
       <div class="tabs scroll" role="group" id="tabs" aria-label="${t('filter')}"></div>
       ${searchForm(t('searchReportsPh'), q)}
+      <div id="filters"></div>
       <p class="small muted" style="margin:0 0 12px">${t('adminHint_' + tab.toLowerCase())}</p>
       <div class="list" id="items"><div class="page-loading">…</div></div>`,
   });
-  wireSearch(root, '#/admin?tab=' + tab);
+  $('#admin-search', root).addEventListener('submit', (e) => {
+    e.preventDefault();
+    replaceRoute(here(filter, { q: e.target.q.value.trim() }));
+  });
   $('#export', root).addEventListener('click', (e) => exportCsv(e.currentTarget));
 
   async function load() {
@@ -153,12 +163,19 @@ export async function adminView(root, { query }) {
       ${stat('IN_PROGRESS', tab === 'IN_PROGRESS', sum.IN_PROGRESS, t('inProgress'), '', 'amber')}
       ${stat('RESOLVED', tab === 'RESOLVED', sum.RESOLVED, t('resolved'), '', 'green')}
       ${stat('NOT_RESOLVED', tab === 'NOT_RESOLVED', sum.NOT_RESOLVED, t('notResolved'), sum.longUnresolved ? t('longN', { n: sum.longUnresolved }) : '', 'orange')}`);
-    render($('#tabs', root), STAGES.map(([v, key]) => html`
+    render($('#tabs', root), TABS.map(([v, key]) => html`
       <button class="tab" type="button" data-go="${v}" aria-pressed="${tab === v}">${t(key)} · ${sum[v]}</button>`));
     revealSelectedTab($('#tabs', root));
-    root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go('#/admin' + (b.dataset.go === 'PENDING' ? '' : '?tab=' + b.dataset.go))));
-    const empty = q ? 'noMatches' : 'stageEmpty_' + tab.toLowerCase();
-    render(items, data.reports.length ? data.reports.map(reportItem) : emptyState('check', t(empty)));
+    // Changing the stage keeps the search, sort and dates (the colour filter only applies to "All").
+    root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
+      const s = filterQuery(b.dataset.go === 'ALL' ? filter : { ...filter, status: 'all' }, { tab: b.dataset.go === 'PENDING' ? '' : b.dataset.go, q });
+      go('#/admin' + (s ? '?' + s : ''));
+    }));
+    const shown = applyFilter(data.reports, filter, { status: withStatus, keepOrder: true });
+    render($('#filters', root), filterBar(filter, { status: withStatus, count: shown.length }));
+    wireFilterBar(root, filter, (f) => go(here(f)), { status: withStatus });
+    const empty = q || shown.length < data.reports.length ? 'noMatches' : 'stageEmpty_' + tab.toLowerCase();
+    render(items, shown.length ? shown.map(reportItem) : emptyState('check', t(empty)));
   }
   $('#refresh-slot', root).replaceWith(refreshButton(load));
   pullToRefresh(root, load);
@@ -172,7 +189,7 @@ const USER_KINDS = [['all', 'allAccounts'], ['residents', 'residents'], ['offici
 function userItem(u) {
   const role = u.isAdmin ? chip('green', t('administrator'), 'sm') : u.role === 'OFFICIAL' ? chip('amber', t('officialRole'), 'sm') : chip('grey', t('resident'), 'sm');
   return html`<section class="card soft admin-item">
-    <div class="row between"><span class="h17">${u.name}</span><span class="meta-row" style="margin:0">${role}
+    <div class="row between"><span class="h17">${u.name}${handleTag(u.handle)}</span><span class="meta-row" style="margin:0">${role}
       ${u.suspended ? chip('red', t('blocked'), 'sm') : ''}</span></div>
     <div class="meta" style="margin-top:8px;font-size:12px">${u.role === 'OFFICIAL' ? `${u.position} · ${u.email}`
       : html`${u.barangay ? `Brgy. ${u.barangay} · ` : ''}${t('memberSince', { date: shortDate(u.createdAt) })}`}</div>
@@ -180,6 +197,7 @@ function userItem(u) {
       : t('userCounts', { n: u.reports, v: u.verified, p: u.pending, r: u.rejected })}</div>
     <div class="row-actions">
       ${u.role === 'OFFICIAL' ? html`<a href="#/official/${u.officialId}?period=month">${t('viewRecord')}</a>` : html`<a href="#/admin/user/${u.id}">${t('viewReports')}</a>`}
+      <a href="#/admin/activity?user=${u.id}">${t('activityShort')}</a>
       ${u.isAdmin ? '' : html`<a class="${u.suspended ? '' : 'danger'}" href="#/admin/block/${u.id}">${u.suspended ? t('unblockUser') : t('blockUser')}</a>`}
     </div></section>`;
 }
@@ -223,38 +241,69 @@ export async function usersView(root, { query }) {
 
 const ACTION_ICON = { VERIFIED: 'check', REJECTED: 'warning', EDITED: 'edit', DELETED: 'trash', RESOLVED: 'check',
   IN_PROGRESS: 'refresh', REOPENED: 'refresh', NOT_RESOLVED: 'warning', PROOF_DECLINED: 'warning', BLOCKED: 'ban', UNBLOCKED: 'user',
-  OFFICIAL_ADDED: 'plus', LB_HIDDEN: 'eyeOff', LB_SHOWN: 'eye' };
+  OFFICIAL_ADDED: 'plus', LB_HIDDEN: 'eyeOff', LB_SHOWN: 'eye',
+  REGISTERED: 'user', PROFILE_UPDATED: 'user', SIGNED_IN: 'user', SIGNED_OUT: 'user', PASSWORD_RESET: 'shield',
+  REPORT_SUBMITTED: 'pin', REPORT_EDITED: 'edit', REPORT_DELETED: 'trash',
+  COMMENTED: 'message', COMMENT_DELETED: 'trash', COMMENT_REMOVED: 'trash', WORK_STARTED: 'refresh', PROOF_SENT: 'camera' };
+/** Audit trail (QA, Josh): every role's actions, grouped by kind. */
 const ACTION_GROUPS = {
-  reports: ['VERIFIED', 'REJECTED', 'EDITED', 'DELETED', 'IN_PROGRESS', 'REOPENED'],
-  resolution: ['RESOLVED', 'NOT_RESOLVED', 'PROOF_DECLINED'],
-  users: ['BLOCKED', 'UNBLOCKED', 'OFFICIAL_ADDED'],
+  reports: ['REPORT_SUBMITTED', 'REPORT_EDITED', 'REPORT_DELETED', 'VERIFIED', 'REJECTED', 'EDITED', 'DELETED', 'IN_PROGRESS', 'REOPENED'],
+  resolution: ['WORK_STARTED', 'PROOF_SENT', 'RESOLVED', 'NOT_RESOLVED', 'PROOF_DECLINED'],
+  comments: ['COMMENTED', 'COMMENT_DELETED', 'COMMENT_REMOVED'],
+  users: ['REGISTERED', 'PROFILE_UPDATED', 'PASSWORD_RESET', 'BLOCKED', 'UNBLOCKED', 'OFFICIAL_ADDED'],
+  access: ['SIGNED_IN', 'SIGNED_OUT'],
   leaderboard: ['LB_HIDDEN', 'LB_SHOWN'],
 };
+const AUDIT_ROLES = [['ALL', 'actorAll'], ['ADMIN', 'actorAdmin'], ['OFFICIAL', 'actorOfficials'], ['RESIDENT', 'actorResidents']];
+const roleChip = (role) => (role === 'ADMIN' ? chip('green', t('administrator'), 'sm')
+  : role === 'OFFICIAL' ? chip('amber', t('officialRole'), 'sm') : chip('grey', t('resident'), 'sm'));
 
 function activityItem(a) {
   const target = a.reportId ? html`<a href="#/report/${a.reportId}?from=admin">#${a.reportCode}${a.reportTitle ? ' · ' + a.reportTitle : ''}</a>`
     : a.userId ? html`<a href="#/admin/user/${a.userId}">${a.userName || ''}</a>` : '';
   return html`<div class="activity">${ic(ACTION_ICON[a.action] || 'info', 18)}
-    <div class="grow"><div><strong>${a.admin}</strong> ${t('act_' + a.action)} ${target}</div>
+    <div class="grow"><div><strong>${a.actor}</strong> ${roleChip(a.role)} ${t('act_' + a.action)} ${target}</div>
       ${a.detail ? html`<div class="small muted">“${a.detail}”</div>` : ''}
       <div class="tiny muted">${dateTime(a.at)}</div></div></div>`;
 }
 
 export async function activityView(root, { query }) {
   const group = ACTION_GROUPS[query.g] ? query.g : 'all';
+  const role = AUDIT_ROLES.some(([r]) => r === query.role) ? query.role : 'ALL';
+  const userId = /^\d+$/.test(query.user || '') ? query.user : '';
+  const reportId = /^\d+$/.test(query.report || '') ? query.report : '';
+  const href = (o) => {
+    const p = { role: role === 'ALL' ? '' : role, g: group === 'all' ? '' : group, user: userId, report: reportId, ...o };
+    const s = Object.entries(p).filter(([, v]) => v && v !== 'ALL' && v !== 'all').map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+    return '#/admin/activity' + (s ? '?' + s : '');
+  };
   shell(root, {
     back: '#/account', title: t('activityLog'), subtitle: t('activityLead'),
     body: html`${moduleNav('activity')}
       <div class="admin-tools"><span id="refresh-slot"></span></div>
+      <div class="tabs scroll" role="group" aria-label="${t('actorFilter')}" id="role-tabs"></div>
       <div class="chips" role="group" aria-label="${t('filter')}" style="margin:0 0 12px">
         ${['all', ...Object.keys(ACTION_GROUPS)].map((g) => html`<button class="pill" type="button" data-g="${g}" aria-pressed="${g === group}">${t('actGroup_' + g)}</button>`)}</div>
+      <div id="scope"></div>
       <div class="list" id="items"><div class="page-loading">…</div></div>`,
   });
-  root.querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', () => replaceRoute('#/admin/activity' + (b.dataset.g === 'all' ? '' : '?g=' + b.dataset.g))));
+  root.querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', () => replaceRoute(href({ g: b.dataset.g }))));
   async function load() {
     const items = $('#items', root);
     let data;
-    try { data = await get('/api/admin/activity'); } catch (err) { loadFailed(items, err, load); return; }
+    const qs = [role !== 'ALL' && 'role=' + role, userId && 'user=' + userId, reportId && 'report=' + reportId].filter(Boolean).join('&');
+    try { data = await get('/api/admin/activity' + (qs ? '?' + qs : '')); } catch (err) { loadFailed(items, err, load); return; }
+    const counts = { ALL: data.total, ...data.counts };
+    render($('#role-tabs', root), AUDIT_ROLES.map(([r, key]) => html`
+      <button class="tab" type="button" data-role="${r}" aria-pressed="${r === role}">${t(key)} · ${counts[r] ?? 0}</button>`));
+    revealSelectedTab($('#role-tabs', root));
+    root.querySelectorAll('[data-role]').forEach((b) => b.addEventListener('click', () => replaceRoute(href({ role: b.dataset.role }))));
+    // Narrowed to one account or one report: say so, with a way back to everything.
+    const who = userId ? (data.items.find((a) => String(a.actorId) === userId)?.actor || data.items.find((a) => String(a.userId) === userId)?.userName || '#' + userId) : '';
+    const what = reportId ? (data.items.find((a) => String(a.reportId) === reportId)?.reportCode || reportId) : '';
+    render($('#scope', root), userId || reportId ? html`<p class="filter-count" style="margin:0 0 10px">
+      ${userId ? t('activityFor', { name: who }) : t('activityForReport', { code: what })}
+      <a href="${href({ user: '', report: '' })}">${t('clearAll')}</a></p>` : '');
     const shown = group === 'all' ? data.items : data.items.filter((a) => ACTION_GROUPS[group].includes(a.action));
     render(items, shown.length ? html`<section class="card">${shown.map(activityItem)}</section>` : emptyState('clock', t('activityEmpty')));
   }
@@ -401,7 +450,7 @@ export async function reviewView(root, { params }) {
         <ul class="check-list" id="image-checks">${IMAGE_CHECKS.map((k) => html`<li><label><input type="checkbox">${t(k)}</label></li>`)}</ul></section>
       <section class="card"><div class="h15">${t('userEligibility')}</div>
         <ul class="check-list">${el.checks.map((c) => html`<li class="${c.ok ? '' : 'bad'}">${ic(c.ok ? 'check' : 'x', 16)}${t('elig_' + c.key, { n: c.n })}</li>`)}</ul>
-        <div class="row between" style="margin-top:12px"><span class="meta" style="font-size:12px">${el.submitterName} · ${t('reportsN', { n: el.submitterReports })}</span>
+        <div class="row between" style="margin-top:12px"><span class="meta" style="font-size:12px">${el.submitterName}${el.submitterHandle ? ` (${el.submitterHandle})` : ''} · ${t('reportsN', { n: el.submitterReports })}</span>
           ${el.submitterId ? html`<a class="inline-link small" href="#/admin/block/${el.submitterId}?report=${r.id}">${el.submitterSuspended ? t('unblockUser') : t('blockUser')}</a>` : ''}</div>
       </section>
       ${similar.length ? html`<section class="card dup-card"><div class="h15">${ic('warning', 18)} ${t('possibleDuplicates')}</div>
@@ -468,7 +517,7 @@ export async function blockView(root, { params, query }) {
     back, title: u.suspended ? t('unblockTitle') : t('blockTitle'), subtitle: t('blockLead'), nav: false,
     body: html`${u.suspended ? '' : notice(t('blockWarn'))}
       <section class="card" style="margin-bottom:16px">
-        <div class="h17">${u.name}</div>
+        <div class="h17">${u.name}${handleTag(u.handle)}</div>
         <p class="desc">${u.suspended ? t('unblockBody') : t('blockBody')}</p>
         <p class="small" style="margin:12px 0 0;font-weight:600;color:var(--heading)">${t('blockReason', { n: data.reports.filter((r) => r.status === 'REJECTED').length })}</p>
         <p class="desc">${t('blockReview')}</p>
@@ -493,7 +542,7 @@ export async function userReportsView(root, { params }) {
   shell(root, {
     title: t('byUserTitle'), subtitle: t('byUserLead'),
     body: html`<section class="card">
-        <div class="h17">${u.name}</div>
+        <div class="h17">${u.name}${handleTag(u.handle)}</div>
         <div class="meta" style="margin-top:8px;font-size:12px">${t('reportsN', { n: reports.length })}${u.barangay ? ` · Brgy. ${u.barangay}` : ''}</div>
         <div class="meta-row">${u.suspended ? chip('red', t('blocked')) : chip('green', t('active'))}
           ${u.isAdmin ? '' : html`<a class="inline-link small" href="#/admin/block/${u.id}">${u.suspended ? t('unblockUser') : t('blockUser')}</a>`}</div>
@@ -504,35 +553,8 @@ export async function userReportsView(root, { params }) {
         <div class="meta-row" style="margin-top:8px">${statusChip(r)}</div>
         <div class="row-actions">
           <a href="${r.status === 'PENDING' ? `#/admin/review/${r.id}` : `#/report/${r.id}?from=admin`}">${t('review')}</a>
-          ${r.status === 'DELETED' ? '' : html`<a href="#/admin/edit/${r.id}">${t('edit')}</a><a class="danger" href="#/admin/delete/${r.id}">${t('delete')}</a>`}
+          ${r.status === 'DELETED' ? '' : html`<a class="danger" href="#/admin/delete/${r.id}">${t('delete')}</a>`}
         </div></section>`) : emptyState('file', t('noReportsYet'))}</div>`,
-  });
-}
-
-// ---------------------------------------------------------------- edit (60/61)
-
-export async function editView(root, { params }) {
-  const data = await load(params.id);
-  if (!data) return;
-  const r = data.report;
-  shell(root, {
-    back: 'history', title: t('editReportTitle'), subtitle: `#${r.code} · ${r.title}`, nav: false,
-    body: html`<form novalidate>
-      <span data-msg hidden></span>
-      ${field('title', t('reportTitle'), r.title, html`maxlength="${state.config.limits.title}"`)}
-      ${placeFields({ label: t('location'), street: r.street, barangay: r.barangay || '' })}
-      ${field('description', t('description'), r.description, html`maxlength="${state.config.limits.description}"`)}
-      ${field('reason', t('editReason'), '', html`maxlength="200" placeholder="${t('editReasonPh')}"`)}
-      <p class="fine" style="margin:-4px 0 16px">${t('editNote')}</p>
-      <button class="btn btn-primary" type="submit">${t('saveChanges')}</button>
-      <button class="btn btn-secondary mt" type="button" data-back="history">${t('cancel')}</button>
-    </form>`,
-  });
-  onSubmit($('form', root), async (f) => {
-    await put(`/api/admin/reports/${r.id}`, {
-      title: f.title.value, street: f.street.value, barangay: f.barangay.value, description: f.description.value, reason: f.reason.value,
-    });
-    done(r.ownerId, r.stage);
   });
 }
 

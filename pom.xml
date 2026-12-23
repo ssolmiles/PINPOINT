@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Optional: lets IntelliJ / NetBeans / Eclipse / VS Code open PINPOINT as a Maven project.
-     PINPOINT has no dependencies; run.bat / run.sh build it with the plain JDK.
-     With Maven:  mvn package  then  java -jar target/pinpoint-1.0.0.jar -->
+     run.bat / run.sh build it with the plain JDK and put lib/ (MySQL Connector/J) on the classpath.
+     With Maven:  mvn package  then  java -cp "target/pinpoint-1.0.0.jar;lib/*" com.pinpoint.PinpointApp .
+     (use ":" instead of ";" on macOS / Linux). The driver is only needed when db.type=mysql. -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -17,6 +18,16 @@
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
+
+  <dependencies>
+    <!-- MySQL storage (db.type=mysql). The same jar is in lib/ for run.bat / run.sh. -->
+    <dependency>
+      <groupId>com.mysql</groupId>
+      <artifactId>mysql-connector-j</artifactId>
+      <version>9.7.0</version>
+      <scope>runtime</scope>
+    </dependency>
+  </dependencies>
 
   <build>
     <plugins>

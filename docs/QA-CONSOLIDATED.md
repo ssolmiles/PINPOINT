@@ -141,3 +141,51 @@ Request: put the admin's report process in order, split user management and the 
 - **Verification auto-tags the captain** when the resident tagged nobody, so every verified report has someone responsible.
 - **Existing resolved reports** in the real database have no proof photo (they were resolved before proofs existed); they stay resolved.
 - **Officials share one starting password.** Each should set their own with *Forgot password* before a real pilot; there is no change-password screen in Settings yet.
+
+## Josh's tab (18 December 2026)
+
+| # | Item | What changed |
+|---|---|---|
+| 43 | **Password rule** | At least 8 characters (64 at most) with an uppercase letter, a lowercase letter, a number and one of `! @ # $ % & * _ - + /`. Checked on the server for registration and resets, each rule with its own message (*PASSWORD_UPPER*, *PASSWORD_SPECIAL*…). The form shows a live checklist that ticks each rule. Existing accounts keep their passwords. |
+| 44 | **Feed and admin filters** | One *Filter & sort* sheet for the feed and Admin Mode › Reports, grouped into **Days** (Longest, Shortest), **Status** (All, Unresolved, Long unresolved, In progress, Resolved), **Popularity** (Most comments, Most views, Most reacted; *Needs attention* was removed on 19 December) and **Date reported** (from/to). Chosen filters show as chips with *Clear all*; they stay in the address. Admin Mode gained an **All reports** tab. |
+| 45 | **Leaderboard** | Four boards, each a **Top 10**: Resolved, **Unresolved**, **In progress**, **Long unresolved**. Periods Today / This week / This month / All time plus **Dates** (from–to, reversed dates refused). An official's own page uses the same range. |
+| 46 | **Admin cannot edit residents' reports** | The admin edit screen and `PUT /api/admin/reports/{id}` are gone; the feed card keeps only *Remove from feed*. Only the owner edits, and only until work starts (*EDIT_LOCKED* once In progress or Resolved). |
+| 47 | **Officials locked once In progress** | *Assign* on an In-progress report is refused (*ASSIGNMENT_LOCKED*), and after verification the resident's edit keeps the tagged officials. The edit form shows a locked row instead of the tag button. |
+| 48 | **`backTo_tasks` shown as a key** | Added *Back to Tasks* / *Bumalik sa Tasks*. |
+| 49 | **iPhone: home overlays cover the map** | Compact header (greeting and actions on one row, search, chips) and the *glance* card folds to one line on phones (remembered). Safe-area insets respected. |
+| 50 | **Audit trail for every role** | The Activity log records residents (registered, signed in/out, password reset, report submitted/edited/deleted, commented, comment deleted), officials (start work, proof sent) and admins (every action). Tabs Everyone / Admin / Officials / Residents with counts, each row names the actor and role; User management links to each account's own trail. |
+| 51 | **Actions reflected across roles** | New and edited reports notify the admins; edits, comments and deletions on a tagged report notify those officials; *Start work* and proof notify the admins; the Account dot refreshes every 30 seconds. |
+| 52 | **Accurate mapping, barangay and pin** | The 27 barangay outlines from OpenStreetMap decide the barangay of a pin (instead of the address search, which named the wrong barangay in places). The placement map draws the outline and names the barangay as the pin lands, opens on the chosen barangay and warns when the pin is outside San Pedro or outside the chosen barangay. The server refuses both (*OUTSIDE_AREA*, *BARANGAY_MISMATCH* naming the right barangay). Demo pins were moved inside their barangays. Choosing a barangay on the home map moves there and outlines it. |
+| 53 | **Home layout on mobile and desktop** | Phones: compact header and folded glance card, so most of the screen is map. Tablets: greeting on its own row, search and chips centred. Desktop (1024 px+): greeting left, **search centred**, actions right, chips under the search, glance card bottom right. |
+| 54 | **MySQL database** | New storage layer: `db.type=mysql` saves to MySQL 8 through Connector/J (`lib/`), `json` keeps the file. Nine tables (`db/mysql/schema.sql`) with readable columns plus the full record as JSON; changed rows only, one transaction per save. The first start imports the JSON file. `db/mysql/setup.sql` creates the database and a `pinpoint` account limited to it. README *Tech stack* and §1 updated. |
+
+### Checked
+
+- API walk-through (JSON store, then MySQL): each password rule; admin edit route gone (405) and resident route refused (403); EDIT_LOCKED and ASSIGNMENT_LOCKED (409); officials kept on edit; pins in Laguna de Bay and in the wrong barangay refused; reverse lookup names the barangay from the outlines; admin and official inbox messages; all four leaderboards, date range, DATE_ORDER and INVALID_BOARD; All reports count; audit trail per role and per account, sign-out logged, residents refused (403). The previous round's walk-through still passes.
+- MySQL 8.0.46 on a throwaway server: import of a 34-account, 25-report database (every table count matched the file), writes from the walk-through, a restart that reads back from MySQL, and one sign-in writing only 3 rows.
+- In the browser: feed filters and chips at 390 px, admin filters and All reports at 1280 px, admin report page without Edit or Assign, leaderboard boards and Dates (reversed dates blocked), Activity log by role in English and Filipino, light and dark. No page scrolls sideways at 320 px.
+
+### To do on your machine
+
+- **MySQL:** run `db/mysql/setup.sql` as root (it asks for your root password), then set `db.type=mysql` in `config/pinpoint.properties` and start with `run.bat`. Your existing `data/pinpoint-db.json` is copied in on that first start; the file is left as it was.
+- **Decide:** whether the Long unresolved board should also count In-progress reports older than 8 days (it now counts only reports nobody has started, matching the red pin).
+
+## Mari (revision D) and the Needs attention filter (19 December 2026)
+
+Mari's testing passed the Revision D items (MySQL, audit trails, filters, leaderboard, blocking, map layout, user–admin updates). Two fixes were asked for, plus one request from the team:
+
+| # | Item | What changed |
+|---|---|---|
+| 55 | **Separate Display Name** | *Create Account* now asks for a **Display name** (e.g. *Sara Cruz*) above the **Username** (the @handle, e.g. *@sara_convicted*). They are stored separately. The display name appears with the @username on the Account page, comments, notifications (*"Sara Cruz commented on your report…"*), the admin's User management (searchable by name), report review and the Activity log. Residents can change it in **Settings › Profile**; the change is logged (*changed their display name*, with old → new). Rules: 2–40 letters and spaces, dots, hyphens and apostrophes allowed (*María Dela Cruz-Santos*, *O'Neil Ñ. Reyes*), readable (keyboard mashing refused), not posing as the moderator, profanity-checked. Admin and official accounts keep their office names. Accounts made before this show their username until they set a name; the two demo residents were named *Alex Rivera* and *Sam Cruz*. |
+| 56 | **Address validation** | The street must contain a house, block or lot number or a street word (St, Ave, Rd, Purok, Sitio, Subd, Village, Phase, Blk, Lot, Kalye…), a street name, readable words and only letters, numbers and `. , # - / ' & ( )`. Typing the barangay or city in the street (*"ightyi, Brgy. Langgam"*) asks the resident to pick it from the list instead. Each case has its own clear message in English and Filipino, and the form shows an example (*12 Rizal St*, *Blk 3 Lot 5, Pacita Complex*). The readable-words check also now catches keyboard runs such as *asdf* or *qwerty* (descriptions included). |
+| 57 | **Remove the Needs attention filter** | Removed from *Filter & sort* in the feed and Admin Mode. Old links with `?sort=attention` open in the default order (newest first). |
+
+### Checked
+
+- API: 9 display names (empty, one letter, digits, keyboard mashing, *Admin…*, accented and apostrophe names) and 13 streets (Mari's *"ightyi"*, with *Brgy.*, number only, name only, valid forms such as *Purok 4*, *Sampaguita Subd*, *Phase 2, Pacita Village*, and markup), each giving the expected result; the new account's profile, comment, owner's notification, rename in Settings (invalid then valid), officials refused, admin search and Activity log entry. The earlier walk-throughs (report process, Josh's tab) still pass.
+- Browser: Create Account with Mari's address (error on the street field), then a valid one; Account page *Sara Cruz @sara_convicted*; Settings › Profile with an invalid then a valid name; comments with display name and @username; Filipino messages; User management on desktop.
+
+### Note
+
+- MySQL keeps the display name inside each user's `doc` record, so no database change is needed.
+

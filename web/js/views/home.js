@@ -2,6 +2,7 @@
 import { html, render, ic, get, toast, toastError, openSheet, days, $, busy } from '../core.js';
 import { t } from '../i18n.js';
 import { createMap, distanceKm } from '../map.js';
+import { loadBarangays, placeAt, outlineOf, centerOf } from '../places.js';
 import { state, go, bottomNav } from './shared.js';
 
 // Four pin colours (QA): red long unresolved (8 days and beyond), orange unresolved (first week), yellow in progress, green resolved.
@@ -71,9 +72,9 @@ export async function homeView(root) {
   render(root, html`<main class="map-page">
     <div id="map"></div>
     <div class="map-top">
-      <div class="greet">
-        <div class="grow"><div class="hello">${greeting()}</div><div class="who">${state.user.isAdmin ? t('adminViewMode')
+      <div class="greet"><div class="hello">${greeting()}</div><div class="who">${state.user.isAdmin ? t('adminViewMode')
           : state.user.isOfficial ? state.user.official.name : t('neighbor')}</div></div>
+      <div class="map-actions">
         <a class="sq-btn" href="#/inbox" aria-label="${t('inbox')}">${ic('bell', 22)}${state.user.unread ? html`<span class="dot"></span>` : ''}</a>
         <button class="sq-btn danger" type="button" id="sos" aria-label="${t('emergency')}">${ic('warning', 22)}</button>
       </div>
@@ -99,11 +100,13 @@ export async function homeView(root) {
       <div class="map-row"><div id="preview" class="grow"></div>
         <div class="map-zoom"><button type="button" id="zin" aria-label="${t('zoomIn')}">${ic('plus', 22)}</button>
           <button type="button" id="zout" aria-label="${t('zoomOut')}">${ic('minus', 22)}</button></div></div>
-      <section class="card glance" aria-labelledby="glance-title">
+      <section class="card glance" id="glance" aria-labelledby="glance-title">
         <div class="row between"><h2 id="glance-title">${t('areaGlance')}</h2>
           <span class="glance-tools">
             <button type="button" id="legend" aria-label="${t('legendTitle')}" title="${t('legendTitle')}">${ic('info', 18)}</button>
             <button type="button" id="reload" aria-label="${t('refresh')}" title="${t('refresh')}">${ic('refresh', 18)}</button>
+            <button type="button" id="glance-toggle" class="glance-toggle" aria-controls="glance" aria-expanded="true"
+              aria-label="${t('glanceLess')}" title="${t('glanceLess')}">${ic('chevronDown', 18)}</button>
           </span></div>
         <div class="sub" id="glance-sub"></div>
         <div class="glance-stats" id="stats"></div>
@@ -119,7 +122,8 @@ export async function homeView(root) {
     label: t('navMap'),
     onPinClick: (pin) => select(pin),
     onMapClick: () => select(null),
-    onMove: (c) => { $('#outside', root).hidden = distanceKm(c, city) <= cfg.serviceRadiusKm; },
+    // Outside the service area: judged by the barangay outlines when loaded (Laguna de Bay is outside too).
+    onMove: (c) => { $('#outside', root).hidden = outlines ? placeAt(outlines, c.lat, c.lng).inArea : distanceKm(c, city) <= cfg.serviceRadiusKm; },
     onTilesUnavailable: () => toast(t('mapOffline')),
   });
 
@@ -132,6 +136,32 @@ export async function homeView(root) {
   }
 
   const inArea = (p) => !barangay || p.barangay === barangay;
+  let outlines = null;
+
+  // Glance card: on phones it folds to the counts so the map stays visible; the choice is remembered.
+  const glance = $('#glance', root);
+  const phone = matchMedia('(max-width: 767px)');
+  function foldGlance(folded) {
+    glance.classList.toggle('folded', folded);
+    const b = $('#glance-toggle', root);
+    b.setAttribute('aria-expanded', String(!folded));
+    b.setAttribute('aria-label', t(folded ? 'glanceMore' : 'glanceLess'));
+    b.title = t(folded ? 'glanceMore' : 'glanceLess');
+  }
+  foldGlance(phone.matches && localStorage.getItem('pp-glance') !== 'open');
+  $('#glance-toggle', root).addEventListener('click', () => {
+    const folded = !glance.classList.contains('folded');
+    localStorage.setItem('pp-glance', folded ? 'folded' : 'open');
+    foldGlance(folded);
+  });
+
+  /** Move to a barangay and outline it (or back to the whole city). */
+  function showBarangay(name, zoom = 16) {
+    const c = name ? centerOf(outlines, name) : null;
+    map.setOutline(name ? outlineOf(outlines, name) : []);
+    if (c) focus(c.lat, c.lng, zoom);
+    else focus(city.lat, city.lng, cfg.map.zoom);
+  }
 
   function select(pin) {
     selected = pin;
@@ -172,12 +202,7 @@ export async function homeView(root) {
   $('#brgy', root).addEventListener('change', (e) => {
     barangay = e.target.value;
     filter = null;
-    const area = pins.filter(inArea);
-    if (barangay && area.length) {
-      focus(area.reduce((s, p) => s + p.lat, 0) / area.length, area.reduce((s, p) => s + p.lng, 0) / area.length, 16);
-    } else {
-      focus(city.lat, city.lng, cfg.map.zoom);
-    }
+    showBarangay(barangay);
     draw();
   });
   $('#search', root).addEventListener('submit', (e) => {
@@ -186,7 +211,13 @@ export async function homeView(root) {
     go('#/search' + (q ? '?q=' + encodeURIComponent(q) : ''));
   });
   const home = () => focus(city.lat, city.lng, cfg.map.zoom);
-  $('#city', root).addEventListener('click', home);
+  $('#city', root).addEventListener('click', () => {
+    barangay = '';
+    $('#brgy', root).value = '';
+    filter = null;
+    showBarangay('');
+    draw();
+  });
   $('#back-city', root).addEventListener('click', home);
   $('#zin', root).addEventListener('click', () => map.zoomIn());
   $('#zout', root).addEventListener('click', () => map.zoomOut());
@@ -204,7 +235,14 @@ export async function homeView(root) {
     try { if (await loadPins() !== null) toast(t('mapUpdated')); } finally { $('#reload', root)?.classList.remove('spin'); }
   }));
 
-  requestAnimationFrame(home);
+  // Open on the city, then on the resident's own barangay, outlined, once the outlines are in.
+  requestAnimationFrame(() => {
+    home();
+    loadBarangays().then((list) => {
+      outlines = list;
+      if (list && barangay && root.isConnected) showBarangay(barangay, 15);
+    });
+  });
   draw();
   const oldest = await loadPins();
   if (oldest) select(oldest);

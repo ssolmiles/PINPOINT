@@ -7,9 +7,10 @@ import {
 } from '../core.js';
 import { t } from '../i18n.js';
 import { createMap } from '../map.js';
+import { loadBarangays, placeAt, outlineOf, centerOf } from '../places.js';
 import {
   state, go, topbar, wireBack, bottomNav, photo, reactionCount, taggedNames, placeFields, catLabel, backTo, updateText,
-  beforeAfter, homeHash,
+  beforeAfter, homeHash, handleTag,
 } from './shared.js';
 import { proofItem } from './official.js';
 
@@ -25,7 +26,7 @@ export async function commentsSheet(id, onChange) {
   let r;
   try { r = (await get(`/api/reports/${id}`)).report; } catch (err) { toastError(err); return; }
   const list = () => (r.comments.length ? r.comments.map((c) => html`<div class="comment">
-      <strong>${c.author}</strong><p>${c.text}</p>
+      <strong>${c.author}${handleTag(c.authorHandle)}</strong><p>${c.text}</p>
       <div class="tiny"><span>${ago(c.createdAt)}</span>${c.canDelete ? html`<button type="button" data-del="${c.id}">${t('delete')}</button>` : ''}</div>
     </div>`) : html`<p class="small muted">${t('noComments')}</p>`);
   const { sheet } = openSheet(html`
@@ -106,11 +107,12 @@ function newsBlock(r) {
   </section>`;
 }
 
+/** The reporter can edit and delete their report; the admin can only delete it (QA, Josh: admins do not edit reports). */
 function ownerLinks(r) {
-  if (!r.canEdit) return '';
+  if (!r.canEdit && !r.canDelete) return '';
   const admin = state.user.isAdmin && !r.isOwner;
   return html`<div class="owner-actions">
-    <a class="link small" href="${admin ? `#/admin/edit/${r.id}` : `#/report/${r.id}/edit`}">${ic('edit', 16)} ${t('edit')}</a>
+    ${r.canEdit ? html`<a class="link small" href="#/report/${r.id}/edit">${ic('edit', 16)} ${t('edit')}</a>` : ''}
     ${admin ? html`<a class="link small danger" href="#/admin/delete/${r.id}">${ic('trash', 16)} ${t('delete')}</a>`
       : html`<button class="link small danger" type="button" id="delete">${ic('trash', 16)} ${t('delete')}</button>`}
   </div>`;
@@ -199,7 +201,7 @@ function adminActions(r) {
     case 'PENDING': return btn(`#/admin/review/${r.id}`, 'reviewReport');
     case 'VERIFIED': return btn(`#/admin/assign/${r.id}`, 'assignStart');
     case 'IN_PROGRESS': return r.proofWaiting ? btn(`#/admin/proof/${r.id}`, 'reviewProof')
-      : html`${btn(`#/admin/assign/${r.id}`, 'assignMore', 'btn-secondary')}${btn(`#/admin/not-resolved/${r.id}`, 'markNotResolved', 'btn-secondary')}`;
+      : btn(`#/admin/not-resolved/${r.id}`, 'markNotResolved', 'btn-secondary'); // the assignment is fixed while in progress
     case 'RESOLVED': return btn(`#/admin/not-resolved/${r.id}`, 'reopenNotResolved', 'btn-secondary');
     case 'NOT_RESOLVED': return btn(`#/admin/assign/${r.id}`, 'assignMore', 'btn-secondary');
     default: return '';
@@ -312,10 +314,16 @@ function placementSheet(start, onConfirm) {
   const address = $('#pick-address span', sheet);
   async function describe(p) {
     const mine = ++seq;
-    address.textContent = t('lookingUp');
+    const list = await loadBarangays();
+    if (mine !== seq) return;
+    const local = placeAt(list, p.lat, p.lng);
+    map.setOutline(local.barangay ? outlineOf(list, local.barangay) : []);
+    address.classList.toggle('place-warn', local.known && !local.inArea);
+    if (local.known && !local.inArea) { address.textContent = t('pinOutsideCity'); return; }
+    address.textContent = local.barangay ? 'Brgy. ' + local.barangay + ' · ' + t('lookingUp') : t('lookingUp');
     const place = await lookupPlace(p);
     if (mine !== seq) return;
-    address.textContent = !place ? t('placeUnknown') : !place.inArea ? t('placeOutside') : place.label || t('placeUnknown');
+    address.textContent = place?.label || (local.barangay ? 'Brgy. ' + local.barangay : !place ? t('placeUnknown') : !place.inArea ? t('placeOutside') : t('placeUnknown'));
   }
   const pick = (p) => { point = p; map.setPicker(p); $('#confirm', sheet).disabled = false; describe(p); };
   const map = createMap($('#pick', sheet), { center: start, zoom: 17, label: t('tapToPlace'), onMapClick: pick });
@@ -456,8 +464,10 @@ export async function reportFormView(root, { params }) {
         </div>
       </div>
       <div class="field" data-field="officials">
-        <button class="row-btn" type="button" id="tag"><span class="grow ellipsis" id="tag-label"></span><span class="muted">${t('optional')}</span>${ic('chevron', 18)}</button>
-        <div class="hint" id="captain-note" aria-live="polite"></div>
+        ${existing?.officialsLocked ? html`<div class="row-btn static"><span class="grow ellipsis" id="tag-label"></span>${ic('lock', 16)}</div>
+          <div class="hint">${t('officialsLocked')}</div>`
+        : html`<button class="row-btn" type="button" id="tag"><span class="grow ellipsis" id="tag-label"></span><span class="muted">${t('optional')}</span>${ic('chevron', 18)}</button>
+        <div class="hint" id="captain-note" aria-live="polite"></div>`}
       </div>
       <div class="field" data-field="photo">
         <div class="label-row"><span class="label">${editing ? t('replacePhoto') : t('photo')}</span><span class="hint">${t('photoRule')}</span></div>
@@ -495,6 +505,7 @@ export async function reportFormView(root, { params }) {
   let autoCaptain = null;
   const declined = new Set();
   function suggestCaptain() {
+    if (existing?.officialsLocked) return; // verified reports keep their officials
     const b = form.elements.barangay.value;
     const cap = captains.find((o) => o.barangay === b);
     if (autoCaptain && autoCaptain.id !== cap?.id) {
@@ -510,14 +521,34 @@ export async function reportFormView(root, { params }) {
     saveDraft();
   }
   form.elements.barangay.addEventListener('change', suggestCaptain);
+  form.elements.barangay.addEventListener('change', async () => {
+    const note = $('#fill-note', root);
+    const chosen = form.elements.barangay.value;
+    if (!point || !chosen) return;
+    const local = placeAt(await loadBarangays(), point.lat, point.lng);
+    const wrong = local.known && local.inArea && !local.acceptable.includes(chosen);
+    note.classList.toggle('place-warn', wrong);
+    note.textContent = wrong ? t('pinNotInBrgy', { brgy: chosen, there: local.barangay || '—' }) : '';
+  });
 
   // ---- location
   // Placing the pin fills in the street and barangay; the resident can still correct either.
   async function fillFrom(p) {
     const note = $('#fill-note', root);
+    note.classList.remove('place-warn');
     note.textContent = t('lookingUp');
-    const place = await lookupPlace(p);
+    const local = placeAt(await loadBarangays(), p.lat, p.lng);
+    if (p !== point) return;
+    if (local.known && !local.inArea) {
+      note.classList.add('place-warn');
+      note.textContent = t('pinOutsideCity');
+      return;
+    }
+    const looked = await lookupPlace(p);
     if (p !== point) return;   // the pin moved again meanwhile
+    const place = local.barangay
+      ? { street: looked?.street || null, barangay: local.barangay, inArea: true }
+      : looked;
     if (!place) { note.textContent = t('fillManual'); return; }
     if (place.street) form.elements.street.value = place.street;
     if (place.barangay) form.elements.barangay.value = place.barangay;
@@ -532,8 +563,9 @@ export async function reportFormView(root, { params }) {
     clearFormErrors(form);
     if (place.barangay) { await captainsReady; suggestCaptain(); }
   }
-  const openPlacement = () => placementSheet(
-    point ? { ...point, picked: true } : { lat: cfg.map.lat, lng: cfg.map.lng },
+  const openPlacement = async () => placementSheet(
+    point ? { ...point, picked: true }
+      : centerOf(await loadBarangays(), form.elements.barangay.value) || { lat: cfg.map.lat, lng: cfg.map.lng },
     (p) => { point = p; $('#place-hint', root).textContent = t('pinPlaced'); clearFormErrors(form); saveDraft(); fillFrom(p); });
   $('#place', root).addEventListener('click', openPlacement);
 
@@ -550,7 +582,7 @@ export async function reportFormView(root, { params }) {
     clearFormErrors(form);
   }));
 
-  $('#tag', root).addEventListener('click', () => officialsSheet(tagged.map((o) => o.id), form.elements.barangay.value, (list) => {
+  $('#tag', root)?.addEventListener('click', () => officialsSheet(tagged.map((o) => o.id), form.elements.barangay.value, (list) => {
     if (autoCaptain && !list.some((o) => o.id === autoCaptain.id)) {
       declined.add(autoCaptain.id);
       autoCaptain = null;

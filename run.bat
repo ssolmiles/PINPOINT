@@ -1,5 +1,6 @@
 @echo off
 REM Build and start PINPOINT (Windows). Needs Java 17 or newer (JDK).
+REM lib\ holds MySQL Connector/J, used when db.type=mysql in config\pinpoint.properties.
 cd /d "%~dp0"
 echo Compiling...
 if exist out rmdir /s /q out
@@ -14,5 +15,5 @@ if errorlevel 1 (
 )
 del sources.txt
 echo Starting PINPOINT on http://localhost:8080
-java -cp out com.pinpoint.PinpointApp .
+java -cp "out;lib\*" com.pinpoint.PinpointApp .
 pause

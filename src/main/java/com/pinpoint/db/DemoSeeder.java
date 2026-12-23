@@ -16,9 +16,11 @@ import com.pinpoint.model.ReportUpdate;
 import com.pinpoint.model.Role;
 import com.pinpoint.model.User;
 import com.pinpoint.service.AuthService;
+import com.pinpoint.service.Barangays;
 import com.pinpoint.service.Hazard;
 import com.pinpoint.service.ImageStore;
 import com.pinpoint.service.Messages;
+import com.pinpoint.service.Places;
 
 import java.util.List;
 
@@ -62,9 +64,11 @@ public final class DemoSeeder {
     private void demo(AuthService auth) {
         User alex = auth.createUser("alex_rivera", DEMO_EMAIL, "Pacita Ave, Brgy. Landayan, San Pedro, Laguna",
                 DEMO_PASSWORD, Role.USER);
+        alex.displayName = "Alex Rivera";
         alex.createdAt -= 30 * DAY;
         User sam = auth.createUser("sam.cruz", "sam.cruz@example.com", "Magsaysay St, Brgy. Pacita 1, San Pedro, Laguna",
                 DEMO_PASSWORD, Role.USER);
+        sam.displayName = "Sam Cruz";
         sam.createdAt -= 20 * DAY;
 
         OfficialDirectory.ensure(db, auth, config);
@@ -177,8 +181,8 @@ public final class DemoSeeder {
         // A few inbox items so the Account dashboard is not empty on first run.
         inbox(alex, NotificationType.VERIFIED, sidewalk, sidewalk.verifiedAt, "verified", "code", sidewalk.code, "title", sidewalk.title);
         inbox(alex, NotificationType.COMMENT, sidewalk, now - 12 * 60 * 1000L, "comment",
-                "user", sam.username, "code", sidewalk.code, "text", "Dito rin kami dumadaan. Salamat sa pag-pin!");
-        inbox(alex, NotificationType.REACTION, sidewalk, now - 2 * 60 * 1000L, "reaction", "user", sam.username, "code", sidewalk.code);
+                "user", sam.shownName(), "code", sidewalk.code, "text", "Dito rin kami dumadaan. Salamat sa pag-pin!");
+        inbox(alex, NotificationType.REACTION, sidewalk, now - 2 * 60 * 1000L, "reaction", "user", sam.shownName(), "code", sidewalk.code);
         inbox(alex, NotificationType.REJECTED, rejected, now - DAY, "rejected", "code", rejected.code, "reason", rejected.rejectReason);
         inbox(alex, NotificationType.TAG, post, post.resolvedAt, "resolvedProof", "official", mayor.name, "code", post.code);
         User landayanAccount = db.accountOf(landayan.id).orElseThrow();
@@ -228,8 +232,9 @@ public final class DemoSeeder {
         r.title = title;
         r.locationText = location;
         r.description = description;
-        r.lat = lat + dLat;
-        r.lng = lng + dLng;
+        double[] at = inBarangay(Places.barangayOf(location), dLat, dLng, r.id);
+        r.lat = at == null ? lat + dLat : at[0];
+        r.lng = at == null ? lng + dLng : at[1];
         r.createdAt = now - age;
         r.updatedAt = r.createdAt;
         r.status = ReportStatus.VERIFIED;
@@ -242,6 +247,56 @@ public final class DemoSeeder {
         r.updates.add(new ReportUpdate(r.verifiedAt, "VERIFIED", "Verified and published on the public map."));
         db.reports.add(r);
         return r;
+    }
+
+    /**
+     * A spot inside the barangay for a sample pin: a small offset (up to about 450 m) from a point well inside its
+     * outline, kept only if it is still inside. Null when the outlines are not loaded.
+     */
+    static double[] inBarangay(String barangay, double dLat, double dLng, long salt) {
+        Barangays places = Barangays.get();
+        if (barangay == null || !places.loaded()) return null;
+        double[] c = places.center(barangay).orElse(null);
+        if (c == null) return null;
+        for (double scale : new double[] {0.6, 0.35, 0.15}) {
+            double la = c[0] + dLat * scale + ((salt * 37) % 7 - 3) * 0.00003;
+            double ln = c[1] + dLng * scale + ((salt * 53) % 7 - 3) * 0.00003;
+            if (places.isIn(barangay, la, ln)) return new double[] {la, ln};
+        }
+        return c;
+    }
+
+    /** Demo residents made before display names existed get theirs (QA, Mari: revision D). */
+    public static void nameDemoResidents(Database db) {
+        boolean changed = false;
+        for (String[] d : new String[][] {{DEMO_EMAIL, "Alex Rivera"}, {"sam.cruz@example.com", "Sam Cruz"}}) {
+            User u = db.userByEmail(d[0]).orElse(null);
+            if (u != null && u.displayName == null) { u.displayName = d[1]; changed = true; }
+        }
+        if (changed) db.save();
+    }
+
+    /**
+     * Sample reports seeded before the barangay outlines were added sat around the map centre, not in their
+     * barangay. Moves each sample pin that is outside the barangay in its address (resident reports are never moved).
+     */
+    public static void placeSamplesInBarangays(Database db) {
+        if (!Barangays.get().loaded()) return;
+        int moved = 0;
+        for (Report r : db.reports) {
+            if (!r.sample) continue;
+            String b = Places.barangayOf(r.locationText);
+            if (b == null || Barangays.get().isIn(b, r.lat, r.lng)) continue;
+            double[] at = inBarangay(b, (r.id % 5 - 2) * 0.002, (r.id % 3 - 1) * 0.002, r.id);
+            if (at == null) continue;
+            r.lat = at[0];
+            r.lng = at[1];
+            moved++;
+        }
+        if (moved > 0) {
+            db.save();
+            System.out.println("[seed] Moved " + moved + " sample pins into their barangays.");
+        }
     }
 
     /** A sample report resolved {@code resolvedAgo} ago and credited to {@code by}. */
