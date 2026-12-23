@@ -1,7 +1,14 @@
 # PINPOINT
 ## Team
-- Joshua Abalo: Lead developer ([@joshxaaaaaa](https://github.com/his-username))
-- Geres Maria Gutierrez: Contributor
+
+- Project Manager: Olivarez, Mary Joy C.
+- Developer: Abalo, Joshua
+- Developer: Gutierrez, Geres Maria
+- Quality Assurance (QA): Martinez, Marithe C. 
+- Quality Assurance (QA): Ramos, Jared James T. 
+- Product Owner: Hoyos, Dominique Angel M.
+- UI/UX Designer: Daguplo, Erica
+
 
 **A Web-Based Citizen Reporting and Public Hazard Mapping System for Smart Community Safety and Accountability**
 
